@@ -65,6 +65,7 @@ import cn.aufe.campus.data.model.ElectricityUsageRecord
 import cn.aufe.campus.data.model.PaymentRecord
 import cn.aufe.campus.ui.CampusViewModel
 import cn.aufe.campus.util.RecordTime
+import cn.aufe.campus.ui.components.FadeLazyColumn
 
 /** 展开后一次最多渲染多少条（记录可能上百条，全渲染会卡） */
 private const val PAGE_STEP = 30
@@ -126,7 +127,7 @@ fun ElectricScreen(vm: CampusViewModel, onBack: () -> Unit) {
             )
         }
     ) { padding ->
-        LazyColumn(
+        FadeLazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -341,8 +342,8 @@ private fun RecordGroupHeader(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(
             Modifier
@@ -483,8 +484,8 @@ private fun RecordRow(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Row(
             Modifier

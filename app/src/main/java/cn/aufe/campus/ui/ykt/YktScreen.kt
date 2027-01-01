@@ -49,6 +49,7 @@ import cn.aufe.campus.ui.CampusViewModel
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import cn.aufe.campus.ui.components.FadeLazyColumn
 
 private val IncomeRed = Color(0xFFD64545)     // 收入
 private val ExpenseGreen = Color(0xFF2E8B57)  // 支出
@@ -86,7 +87,7 @@ fun YktScreen(vm: CampusViewModel, onBack: () -> Unit) {
             )
         }
     ) { padding ->
-        LazyColumn(
+        FadeLazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -151,7 +152,7 @@ fun YktScreen(vm: CampusViewModel, onBack: () -> Unit) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                     )
@@ -266,8 +267,8 @@ fun YktScreen(vm: CampusViewModel, onBack: () -> Unit) {
 private fun TransactionRow(r: TransactionRecord) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Row(
             Modifier

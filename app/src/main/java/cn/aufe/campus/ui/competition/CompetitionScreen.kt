@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import cn.aufe.campus.data.model.AwardProject
 import cn.aufe.campus.data.model.CreditsSummary
 import cn.aufe.campus.ui.FeatureViewModel
+import cn.aufe.campus.ui.components.FadeLazyColumn
 import cn.aufe.campus.ui.components.ErrorBox
 import cn.aufe.campus.ui.components.FeatureScaffold
 import cn.aufe.campus.ui.components.LoadingBox
@@ -83,7 +84,7 @@ fun CompetitionScreen(vm: FeatureViewModel, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            else -> LazyColumn(
+            else -> FadeLazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -109,7 +110,7 @@ fun CompetitionScreen(vm: FeatureViewModel, onBack: () -> Unit) {
 @Composable
 private fun CreditsCard(summary: CreditsSummary) {
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
         ),
@@ -166,9 +167,9 @@ private fun CreditsCard(summary: CreditsSummary) {
 @Composable
 private fun AwardCard(award: AwardProject) {
     Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(13.dp)) {

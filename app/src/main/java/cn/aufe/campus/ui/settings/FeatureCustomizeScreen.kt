@@ -20,10 +20,17 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Grade
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.LocalLaundryService
 import androidx.compose.material.icons.filled.RateReview
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Wifi
@@ -47,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.aufe.campus.data.local.FeaturePrefs
+import cn.aufe.campus.ui.components.FadeLazyColumn
 import cn.aufe.campus.ui.components.FeatureScaffold
 
 /** 一个可配置的功能入口 */
@@ -65,12 +73,19 @@ private data class FeatureSpec(
  * 藏掉它们 App 就只剩一个空壳了。
  */
 private val FEATURES: List<FeatureSpec> = listOf(
+    FeatureSpec(FeaturePrefs.ZHIXIN, "安财小智", "校园问答助手 · 原生对话界面", Icons.Filled.AutoAwesome),
+    FeatureSpec(FeaturePrefs.WAREHOUSE, "安心仓", "学校重要文件分享", Icons.Filled.Inventory2),
+    FeatureSpec(FeaturePrefs.ONESTOP, "一站式服务", "问题报修 · 学工/教务工单 · 直接提交学校", Icons.Filled.SupportAgent),
+    FeatureSpec(FeaturePrefs.CURRICULUM, "课表查询", "教师课表 · 班级课表 · 个人课表 · 导出图片", Icons.Filled.GridView),
+    FeatureSpec(FeaturePrefs.FITNESS, "体测计算", "国家学生体质健康标准 · 自动查表算分", Icons.Filled.FitnessCenter),
     FeatureSpec(FeaturePrefs.COURSE_QUERY, "开课查询", "查全校这门课开了哪些班", Icons.AutoMirrored.Filled.MenuBook),
     FeatureSpec(FeaturePrefs.EXAM, "考试安排", "考试时间、地点与座位号", Icons.Filled.Schedule),
     FeatureSpec(FeaturePrefs.EVALUATION, "学生评教", "一键完成本学期评教", Icons.Filled.RateReview),
     FeatureSpec(FeaturePrefs.COMPETITION_HUB, "学科竞赛", "申报 / 报名 / 学分认定（含网页版）", Icons.Filled.WorkspacePremium),
     FeatureSpec(FeaturePrefs.SMART_CAMPUS, "智慧校园", "校内一站式门户（网页版）", Icons.Filled.Apartment),
-    FeatureSpec(FeaturePrefs.PARCEL, "取件码", "淘宝 / 拼多多的身份码与待取包裹", Icons.Filled.LocalShipping),
+    FeatureSpec(FeaturePrefs.EXPRESS, "快递助手", "身份码 · 取件码 · 拼多多/淘宝/京东/顺丰", Icons.Filled.LocalShipping),
+    FeatureSpec(FeaturePrefs.UJING, "U净洗衣", "扫码洗衣 · 附近洗衣房 · 洗衣进度提醒", Icons.Filled.LocalLaundryService),
+    FeatureSpec(FeaturePrefs.CHAOXING, "学习通任务点", "章节任务点完成进度 · 收件箱通知", Icons.Filled.School),
     FeatureSpec(FeaturePrefs.SCORE_QUERY, "成绩查询", "全部成绩与学分明细", Icons.Filled.Grade),
     FeatureSpec(FeaturePrefs.GPA, "绩点查询", "平均学分绩点与趋势", Icons.Filled.Insights),
     FeatureSpec(FeaturePrefs.PLAN, "培养方案", "课组学分完成情况", Icons.Filled.AccountTree),
@@ -110,7 +125,7 @@ fun FeatureCustomizeScreen(onBack: () -> Unit) {
             }
         }
     ) { padding ->
-        LazyColumn(
+        FadeLazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -154,7 +169,7 @@ private fun FeatureToggleRow(
 ) {
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {

@@ -60,6 +60,7 @@ import cn.aufe.campus.data.model.RepairOptionGroup
 import cn.aufe.campus.data.model.RepairOrder
 import cn.aufe.campus.data.model.RepairSubmit
 import cn.aufe.campus.ui.FeatureViewModel
+import cn.aufe.campus.ui.components.FadeLazyColumn
 import cn.aufe.campus.ui.components.ErrorBox
 import cn.aufe.campus.ui.components.FeatureScaffold
 import cn.aufe.campus.ui.components.LoadingBox
@@ -129,7 +130,7 @@ fun RepairScreen(vm: FeatureViewModel, onBack: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     TextButton(onClick = { showForm = true }) { Text("去报修") }
                 }
-                else -> LazyColumn(
+                else -> FadeLazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -201,9 +202,9 @@ fun RepairScreen(vm: FeatureViewModel, onBack: () -> Unit) {
 @Composable
 private fun OrderCard(order: RepairOrder, onClick: () -> Unit) {
     Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth().clickable { onClick() }
     ) {
         Column(Modifier.padding(13.dp)) {

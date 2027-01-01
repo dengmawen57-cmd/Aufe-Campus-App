@@ -260,6 +260,35 @@ class PersistentCookieStore(context: Context) : CookieJar {
     fun persist() = save()
 
     /**
+     * 覆盖**所有桶**里的同名 Cookie，只保留 VPN 主域那一条。
+     *
+     * 登录时同步 TWFID 专用（v1.14.7）。
+     *
+     * 为什么不能只调 [setCookie]：Cookie 是按来源 host 分桶存的，而
+     * [loadForRequest] 合并时**先命中本 host 桶**。如果 `uaap-…` / `jwcxk2-…`
+     * 这些子域桶里还留着上一轮 WebView 导入的 TWFID，请求到那些域时会优先用旧值——
+     * 于是"认证页拿到新的 TwfID、实际请求却带着旧的"，验证码绑在旧会话上，
+     * 服务端必然判验证码错误（用户看到的现象就是"码是对的，却给我换了一张新图"）。
+     */
+    @Synchronized
+    fun overwriteGlobalCookie(name: String, value: String) {
+        cache.forEach { (_, list) -> list.removeAll { it.name.equals(name, true) } }
+        val cookie = try {
+            Cookie.Builder()
+                .name(name)
+                .value(value)
+                .domain(VPN_HOST)
+                .path("/")
+                .expiresAt(System.currentTimeMillis() + SESSION_COOKIE_TTL_MS)
+                .build()
+        } catch (_: Exception) {
+            return
+        }
+        cache.getOrPut(VPN_HOST) { mutableListOf() }.add(cookie)
+        save()
+    }
+
+    /**
      * 登录成功后统一续期。
      *
      * WebView 里的会话 Cookie 往往没有 Expires，导入时只能由我们补一个本地过期时间；

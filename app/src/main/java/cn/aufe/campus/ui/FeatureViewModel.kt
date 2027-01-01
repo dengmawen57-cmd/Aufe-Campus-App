@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.aufe.campus.CampusApp
 import cn.aufe.campus.data.CampusRepository
+import cn.aufe.campus.data.api.TeacherEvalApi
+import cn.aufe.campus.data.api.TeacherEvalResult
 import cn.aufe.campus.data.model.CompetitionData
 import cn.aufe.campus.data.model.CourseQuery
 import cn.aufe.campus.data.model.EvalCourse
@@ -16,6 +18,7 @@ import cn.aufe.campus.data.model.RepairDetail
 import cn.aufe.campus.data.model.RepairFormData
 import cn.aufe.campus.data.model.RepairOrder
 import cn.aufe.campus.data.model.RepairSubmit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
@@ -52,6 +55,48 @@ class FeatureViewModel(app: Application) : AndroidViewModel(app) {
 
     private val auth = (app as CampusApp).authManager
     private val repo = CampusRepository(auth)
+    private val teacherEvalApi = TeacherEvalApi(app.applicationContext)
+
+    // ==================== 教师评价（v1.28.11） ====================
+
+    data class TeacherEvalState(
+        val name: String = "",
+        val visible: Boolean = false,
+        val loading: Boolean = false,
+        val result: TeacherEvalResult? = null,
+        val error: String = ""
+    )
+
+    private val _teacherEval = MutableStateFlow(TeacherEvalState())
+    val teacherEval = _teacherEval.asStateFlow()
+    private var teacherEvalJob: Job? = null
+
+    /** 打开教师评价弹窗：在线查「复联课程备忘录」公开接口，失败时退回内置快照 */
+    fun openTeacherEval(rawName: String) {
+        val name = cn.aufe.campus.data.api.cleanTeacherName(rawName)
+        if (name.isBlank()) return
+        teacherEvalJob?.cancel()
+        _teacherEval.value = TeacherEvalState(name = name, visible = true, loading = true)
+        teacherEvalJob = viewModelScope.launch {
+            val next = try {
+                val r = withContext(kotlinx.coroutines.Dispatchers.IO) { teacherEvalApi.lookup(name) }
+                TeacherEvalState(name = name, visible = true, loading = false, result = r)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TeacherEvalState(
+                    name = name, visible = true, loading = false,
+                    error = e.message ?: "查询教师评价失败"
+                )
+            }
+            _teacherEval.value = next
+        }
+    }
+
+    fun closeTeacherEval() {
+        teacherEvalJob?.cancel()
+        _teacherEval.value = TeacherEvalState()
+    }
 
     // ==================== 开课查询 ====================
 
@@ -74,6 +119,9 @@ class FeatureViewModel(app: Application) : AndroidViewModel(app) {
     private val _courseQuery = MutableStateFlow(CourseQueryState())
     val courseQuery = _courseQuery.asStateFlow()
 
+    private var courseQueryJob: Job? = null
+    private var queryAfterOptions = false
+
     /** 只加载一次首页筛选项（学期 / 院系 / 校区 …） */
     fun loadCourseQueryOptions(force: Boolean = false) {
         val s = _courseQuery.value
@@ -92,8 +140,13 @@ class FeatureViewModel(app: Application) : AndroidViewModel(app) {
                             termCode = _courseQuery.value.query.termCode.ifBlank { defaultTerm }
                         )
                     )
+                    if (queryAfterOptions) {
+                        queryAfterOptions = false
+                        searchCourses()
+                    }
                 }
                 .onFailure {
+                    queryAfterOptions = false
                     _courseQuery.value = _courseQuery.value.copy(
                         loading = false,
                         error = it.message ?: "获取查询条件失败"
@@ -106,17 +159,42 @@ class FeatureViewModel(app: Application) : AndroidViewModel(app) {
         _courseQuery.value = _courseQuery.value.copy(query = block(_courseQuery.value.query))
     }
 
-    /** 第一页（点"查询"或首次进入） */
+    /**
+     * 左侧选课卡片点课程名 / 教师名时调用（v1.28.6）。
+     *
+     * 把值填进开课查询的条件并立即查：
+     * - 传 null 表示保留原条件（先点课程名再点教师，就是叠加筛选）
+     * - 教师名末尾带「*」（教务脱敏标记），去掉后再查
+     * - 筛选项还没加载完就先加载，加载成功后自动补一次查询
+     */
+    fun filterCourseQuery(courseName: String? = null, teacher: String? = null) {
+        val cleanTeacher = teacher?.trim()?.trimEnd('*')?.trim().orEmpty()
+        updateCourseQuery { q ->
+            q.copy(
+                courseName = if (courseName != null) courseName.trim() else q.courseName,
+                teacher = if (teacher != null) cleanTeacher else q.teacher
+            )
+        }
+        if (_courseQuery.value.query.termCode.isBlank()) {
+            queryAfterOptions = true
+            loadCourseQueryOptions()
+        } else {
+            searchCourses()
+        }
+    }
+
+    /** 第一页（点"查询"或首次进入）；新查询会取消上一次未完成的请求 */
     fun searchCourses() {
         val s = _courseQuery.value
-        if (s.loading) return
         if (s.query.termCode.isBlank()) {
             _courseQuery.value = s.copy(error = "请先选择学期")
             return
         }
+        courseQueryJob?.cancel()
         _courseQuery.value = s.copy(loading = true, error = "", searched = true)
-        viewModelScope.launch {
-            runCatching { repo.queryCourses(s.query, 1) }
+        val query = s.query
+        courseQueryJob = viewModelScope.launch {
+            runCatching { repo.queryCourses(query, 1) }
                 .onSuccess { page ->
                     _courseQuery.value = _courseQuery.value.copy(
                         records = page.records,
@@ -126,13 +204,14 @@ class FeatureViewModel(app: Application) : AndroidViewModel(app) {
                         error = ""
                     )
                 }
-                .onFailure {
+                .onFailure { e ->
+                    if (e is CancellationException) return@onFailure
                     _courseQuery.value = _courseQuery.value.copy(
                         records = emptyList(),
                         total = 0,
                         page = 0,
                         loading = false,
-                        error = it.message ?: "查询失败"
+                        error = e.message ?: "查询失败"
                     )
                 }
         }

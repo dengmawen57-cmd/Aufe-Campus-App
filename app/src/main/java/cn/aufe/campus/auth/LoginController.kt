@@ -29,6 +29,9 @@ class LoginController(
             JSON.stringify({hash:location.hash,url:location.href,
               hasUser:!!document.querySelector('input.input-txt[type=text]'),
               hasPwd:!!document.getElementById('loginPwd'),
+              hasCaptcha:!!document.querySelector('input[name=svpn_rand_code]')||
+                         !!document.querySelector('img[src*="rand_code"]')||
+                         !!document.querySelector('img[src*="randCode"]'),
               bodyLen:document.body?document.body.innerText.length:0,
               loginErr:(document.body.innerText.match(/(密码错误|账号错误|用户名或密码|登录失败|错误)/)||[])[1]||''})
         """.trimIndent()
@@ -37,6 +40,9 @@ class LoginController(
             JSON.stringify({url:location.href,
               hasUser:!!document.querySelector('input[name=username]'),
               hasPwd:!!document.querySelector('input[name=password]'),
+              hasCaptcha:!!document.querySelector('input[name=captcha]')||
+                         !!document.querySelector('#captcha')||
+                         !!document.querySelector('img[src*="captcha"]'),
               title:document.title,
               bodyLen:document.body?document.body.innerText.length:0,
               errText:(document.body.innerText.match(/(密码错误|账号错误|用户名或密码错误|登录失败|无效的凭据|bad credentials)/)||[])[1]||''})
@@ -52,54 +58,83 @@ class LoginController(
     private var vpnFillDone = false
     private var casFillDone = false
 
-    suspend fun run(webView: WebView, vpnUser: String, vpnPass: String, jwUser: String, jwPass: String) {
+    /**
+     * @param startFrom 从哪一步开始跑。
+     *   结构化通道（OkHttp）已经把 VPN + CAS 登录做完时传 [STEP_JW]，
+     *   否则 WebView 会拿着同一个账号再登一次 —— 网关对重复登录会记风控，
+     *   而且白白多花掉十几秒。
+     */
+    suspend fun run(
+        webView: WebView,
+        vpnUser: String,
+        vpnPass: String,
+        jwUser: String,
+        jwPass: String,
+        startFrom: Int = STEP_VPN
+    ) {
         try {
             // ===== 步骤 1：VPN 门户 =====
-            onStep(STEP_VPN, "正在登录 VPN 门户…")
-            webView.loadUrl(cn.aufe.campus.data.net.Endpoints.VPN_LOGIN_PAGE)
-            var ok = poll(90_000, 800) {
-                val s = evalJson(webView, VPN_PROBE)
-                val hash = s["hash"] ?: ""
-                if (hash.contains("service") || hash.contains("index")) return@poll true
-                val hasForm = s["hasUser"] == "true" && s["hasPwd"] == "true"
-                if (hasForm && !vpnFillDone) {
-                    vpnFillDone = true
-                    fillVpnForm(webView, vpnUser, vpnPass)
-                    return@poll false
+            if (startFrom <= STEP_VPN) {
+                onStep(STEP_VPN, "正在登录 VPN 门户…")
+                webView.loadUrl(cn.aufe.campus.data.net.Endpoints.VPN_LOGIN_PAGE)
+                var ok = poll(90_000, 800) {
+                    val s = evalJson(webView, VPN_PROBE)
+                    val hash = s["hash"] ?: ""
+                    if (hash.contains("service") || hash.contains("index")) return@poll true
+                    val hasForm = s["hasUser"] == "true" && s["hasPwd"] == "true"
+                    if (hasForm && !vpnFillDone) {
+                        vpnFillDone = true
+                        // 学校给门户加了图形验证码（v1.14.6）。这时候**不能**自动点"确定"：
+                        // 空验证码提交只会换来一次失败 + 一张新图，用户还得再输一遍。
+                        // 只把账号密码填好，验证码留给用户，页面就在屏幕上，直接输入即可。
+                        val hasCaptcha = s["hasCaptcha"] == "true"
+                        if (hasCaptcha) {
+                            fillVpnForm(webView, vpnUser, vpnPass, submit = false)
+                            onStep(STEP_VPN, "请在下方页面输入验证码并点击登录")
+                        } else {
+                            fillVpnForm(webView, vpnUser, vpnPass, submit = true)
+                        }
+                        return@poll false
+                    }
+                    false
                 }
-                false
-            }
-            if (!ok) {
-                // 有的门户登录后 hash 不变化，给一次宽限再继续，由后续步骤校验
-                delay(3000)
+                if (!ok) {
+                    // 有的门户登录后 hash 不变化，给一次宽限再继续，由后续步骤校验
+                    delay(3000)
+                }
             }
 
             // ===== 步骤 2：统一身份认证（CAS）=====
-            onStep(STEP_CAS, "正在登录统一身份认证…")
-            casFillDone = false
-            webView.loadUrl(cn.aufe.campus.data.net.Endpoints.SMART_CAMPUS_BASE + "/")
-            ok = poll(90_000, 800) {
-                val s = evalJson(webView, CAS_PROBE)
-                val url = s["url"] ?: ""
-                val onCas = url.contains("cas/login", true) || url.contains("uaap", true)
-                if (onCas && s["hasUser"] == "true" && !casFillDone) {
-                    casFillDone = true
-                    fillCasForm(webView, jwUser, jwPass)
-                    return@poll false
+            if (startFrom <= STEP_CAS) {
+                onStep(STEP_CAS, "正在登录统一身份认证…")
+                casFillDone = false
+                webView.loadUrl(cn.aufe.campus.data.net.Endpoints.SMART_CAMPUS_BASE + "/")
+                val ok = poll(90_000, 800) {
+                    val s = evalJson(webView, CAS_PROBE)
+                    val url = s["url"] ?: ""
+                    val onCas = url.contains("cas/login", true) || url.contains("uaap", true)
+                    if (onCas && s["hasUser"] == "true" && !casFillDone) {
+                        casFillDone = true
+                        // 统一认证也可能带验证码：同样只填账号密码，提交交给用户
+                        val hasCaptcha = s["hasCaptcha"] == "true"
+                        fillCasForm(webView, jwUser, jwPass, submit = !hasCaptcha)
+                        if (hasCaptcha) onStep(STEP_CAS, "请在下方页面输入验证码并点击登录")
+                        return@poll false
+                    }
+                    if (onCas) return@poll false
+                    val bodyLen = (s["bodyLen"] ?: "0").toIntOrNull() ?: 0
+                    // 落到 VPN 登录页说明 VPN 未登录成功
+                    if (url.contains("vpn") && url.contains("login")) return@poll false
+                    bodyLen > 200
                 }
-                if (onCas) return@poll false
-                val bodyLen = (s["bodyLen"] ?: "0").toIntOrNull() ?: 0
-                // 落到 VPN 登录页说明 VPN 未登录成功
-                if (url.contains("vpn") && url.contains("login")) return@poll false
-                bodyLen > 200
+                if (!ok) error("统一身份认证登录失败，请检查账号密码")
             }
-            if (!ok) error("统一身份认证登录失败，请检查账号密码")
 
             // ===== 步骤 3：教务系统验证（SSO）=====
             onStep(STEP_JW, "正在验证教务系统会话…")
             casFillDone = false
             webView.loadUrl(cn.aufe.campus.data.net.Endpoints.JW_SCHEDULE_PAGE)
-            ok = poll(90_000, 800) {
+            var ok = poll(90_000, 800) {
                 val s = evalJson(webView, PAGE_PROBE)
                 val url = s["url"] ?: ""
                 val text = s["text"] ?: ""
@@ -146,7 +181,18 @@ class LoginController(
 
     // ---------- 表单填充 ----------
 
-    private suspend fun fillVpnForm(webView: WebView, user: String, pass: String) {
+    /**
+     * 填 VPN 门户表单。
+     *
+     * [submit] 为 false 时只填账号密码、**不点登录按钮** —— 学校加验证码之后，
+     * 网页上那个"确定"按钮旁边多了个验证码输入框，自动提交只会浪费一次尝试。
+     */
+    private suspend fun fillVpnForm(
+        webView: WebView,
+        user: String,
+        pass: String,
+        submit: Boolean = true
+    ) {
         val js = """
             (function(){
               var u=document.querySelector('input.input-txt[type=text]');
@@ -160,6 +206,7 @@ class LoginController(
             })()
         """.trimIndent()
         evalRaw(webView, js)
+        if (!submit) return
         delay(1200)
         val click = """
             (function(){
@@ -174,7 +221,13 @@ class LoginController(
         evalRaw(webView, click)
     }
 
-    private suspend fun fillCasForm(webView: WebView, user: String, pass: String) {
+    /** 填统一身份认证表单；[submit] 为 false 时只填不提交（有验证码时用） */
+    private suspend fun fillCasForm(
+        webView: WebView,
+        user: String,
+        pass: String,
+        submit: Boolean = true
+    ) {
         val js = """
             (function(){
               var u=document.querySelector('input[name=username]');
@@ -182,6 +235,7 @@ class LoginController(
               if(!u||!p) return 'noform';
               var setV=function(el,v){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))};
               setV(u,${jsStr(user)}); setV(p,${jsStr(pass)});
+              ${if (submit) """
               var btn=document.querySelector('input[type=submit]')||document.querySelector('button[type=submit]');
               if(!btn){
                 var bs=Array.prototype.slice.call(document.querySelectorAll('button,input[type=button]'));
@@ -189,6 +243,7 @@ class LoginController(
               }
               if(btn){ btn.click(); return 'clicked'; }
               var f=document.querySelector('form'); if(f){ f.submit(); return 'submitted'; }
+              """ else ""}
               return 'nobutton';
             })()
         """.trimIndent()

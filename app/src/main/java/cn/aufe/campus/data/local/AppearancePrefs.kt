@@ -28,12 +28,43 @@ object AppearancePrefs {
     const val KEY_BG_BLUR = "bg_blur"
     const val KEY_BG_DIM = "bg_dim"
     const val KEY_ICON = "icon_id"
+    const val KEY_DARK_MODE = "dark_mode"
 
     const val DEFAULT_THEME = "aufe_blue"
     const val DEFAULT_ICON = "default"
 
+    /** 深色模式三态：跟随系统 / 强制浅色 / 强制深色 */
+    const val DARK_SYSTEM = "system"
+    const val DARK_LIGHT = "light"
+    const val DARK_DARK = "dark"
+    const val DEFAULT_DARK_MODE = DARK_SYSTEM
+
     /** 虚化半径上限（dp）。再高就糊成一团，反而看不到壁纸内容 */
     const val MAX_BLUR = 30
+
+    fun darkMode(context: Context): String =
+        sp(context).getString(KEY_DARK_MODE, DEFAULT_DARK_MODE) ?: DEFAULT_DARK_MODE
+
+    fun setDarkMode(context: Context, v: String) {
+        sp(context).edit().putString(KEY_DARK_MODE, v).apply()
+    }
+
+    /** 系统当前是否处于深色模式（不依赖 Compose，Activity 窗口初始化等场景也能用） */
+    fun systemDark(context: Context): Boolean =
+        (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    /**
+     * 按 App 内「深色模式」设置解析最终明暗。
+     *
+     * 供 U净 / 快递助手等独立 Activity 使用，保证它们跟随应用内全局设置，
+     * 而不是只跟手机系统深浅走。
+     */
+    fun resolveDark(context: Context, mode: String = darkMode(context)): Boolean = when (mode) {
+        DARK_LIGHT -> false
+        DARK_DARK -> true
+        else -> systemDark(context)
+    }
 
     fun themeId(context: Context): String = sp(context).getString(KEY_THEME, DEFAULT_THEME)
         ?: DEFAULT_THEME
@@ -98,6 +129,10 @@ object AppearanceState {
     var iconId by mutableStateOf(AppearancePrefs.DEFAULT_ICON)
         private set
 
+    /** 深色模式：system / light / dark */
+    var darkMode by mutableStateOf(AppearancePrefs.DEFAULT_DARK_MODE)
+        private set
+
     /** 是否设置了背景图（各页面据此决定要不要走半透明配色） */
     val hasBackground: Boolean get() = !bgUri.isNullOrBlank()
 
@@ -107,6 +142,12 @@ object AppearanceState {
         bgBlur = AppearancePrefs.bgBlur(context)
         bgDim = AppearancePrefs.bgDim(context)
         iconId = AppearancePrefs.iconId(context)
+        darkMode = AppearancePrefs.darkMode(context)
+    }
+
+    fun setDarkMode(context: Context, mode: String) {
+        AppearancePrefs.setDarkMode(context, mode)
+        darkMode = mode
     }
 
     fun setTheme(context: Context, id: String) {

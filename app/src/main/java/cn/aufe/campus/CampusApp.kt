@@ -2,6 +2,7 @@ package cn.aufe.campus
 
 import android.app.Application
 import cn.aufe.campus.auth.AuthManager
+import cn.aufe.campus.util.AppLog
 import cn.aufe.campus.util.CrashLogger
 import cn.aufe.campus.util.IconSwitcher
 import cn.aufe.campus.util.WeekProvider
@@ -36,6 +37,11 @@ class CampusApp : Application() {
         // v1.8.1：安装崩溃记录器。只写本地文件、不拦截异常，
         // 目的是万一还有问题，能直接从 last_crash.txt 拿到真实堆栈。
         CrashLogger.install(this)
+        // 快递助手模块初始化（日志、依赖容器、取件码巡检排程）
+        runCatching { com.aggapp.app.MsqBootstrap.install(this) }
+        // v1.14.8：恢复「详细日志」开关（默认开）。必须在 AuthManager 之前，
+        // 否则登录阶段的网络请求明细会按默认值记录，与用户设置不一致。
+        AppLog.init(this)
         // v1.8.2：图标切换靠 activity-alias 的启用状态实现。
         // 万一上次切换中途被系统杀掉，可能出现"所有 alias 都被禁用"
         // （应用从桌面消失）。这里启动时自检一次并修复。

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    FileProvider 路径白名单。
+    诊断日志写到 cacheDir/logs/，分享时只授权这一个目录，
+    不会把整个 cacheDir 或外部存储暴露出去。
+-->
+<paths>
+    <cache-path name="logs" path="logs/" />
+    <files-path name="crash" path="." />
+    <!-- 安心仓在 Android 9 及以下把文件下到这里，打开时要能给出授权 Uri -->
+    <external-files-path name="downloads" path="Download/" />
+    <!-- 课表导出图片（v1.25.0） -->
+    <external-files-path name="exports" path="exports/" />
+        <!-- App 内更新：APK 安装包 -->
+    <external-files-path name="apk" path="download/" />
+
+</paths>

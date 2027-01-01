@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import cn.aufe.campus.data.model.EvalCourse
 import cn.aufe.campus.ui.FeatureViewModel
 import cn.aufe.campus.ui.FeatureViewModel.EvalTask
+import cn.aufe.campus.ui.components.FadeLazyColumn
 import cn.aufe.campus.ui.components.ErrorBox
 import cn.aufe.campus.ui.components.FeatureScaffold
 import cn.aufe.campus.ui.components.LoadingBox
@@ -128,7 +129,7 @@ fun EvaluationScreen(vm: FeatureViewModel, onBack: () -> Unit) {
                 detail = "本学期可能还没开放评教，或者你已经全部评完了。"
             )
 
-            else -> LazyColumn(
+            else -> FadeLazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -384,7 +385,7 @@ private fun CourseRow(
 ) {
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()

@@ -1,5 +1,7 @@
 package cn.aufe.campus
 
+import cn.aufe.campus.update.UpdateDialog
+import androidx.lifecycle.lifecycleScope
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -79,6 +81,10 @@ class MainActivity : ComponentActivity() {
         // 外观要在 setContent 之前读好：否则首帧会用默认蓝色闪一下再切主题
         runCatching { cn.aufe.campus.data.local.AppearanceState.load(this) }
         routeFlow.value = intent?.getStringExtra(EXTRA_ROUTE)
+        // 启动时静默检查 GitHub Releases（有新版才弹窗）
+        UpdateDialog.checkSilently(this, lifecycleScope)
+
+
         setContent {
             CampusAppTheme {
                 Surface(
@@ -200,8 +206,26 @@ class MainActivity : ComponentActivity() {
                                         cn.aufe.campus.data.net.Endpoints.SMART_CAMPUS
                                     )
                                 },
-                                // 取件码（v1.12.0 移植自 HandyCode）：原生 Activity，直接拉起
-                                onOpenParcel = { context.openParcelCode() },
+                                // 快递助手（v1.31.0 替换原取件码）：身份码 / 快递 / 我的
+                                onOpenExpress = { context.openExpressAssistant() },
+                                // U净洗衣（仅洗衣业务）
+                                onOpenUJing = { context.openUJingLaundry() },
+                                // 学习通任务点（v1.13.0 移植自 ChaoxingInbox）。
+                                // 课表页标题栏那个进度徽章也走这里。
+                                onOpenChaoxing = { navController.navigate("chaoxing") },
+                                // 安财小智（v1.16.0）：原生聊天，不依赖 WebView
+                                onOpenZhixin = { navController.navigate("zhixin") },
+                                // 课表子站授权：在可见 WebView 里走一遍 passport2 SSO
+                                onOpenChxScheduleAuth = { navController.navigate("chxScheduleAuth") },
+                                // 第二课堂（v1.18.0）：入口在「我的」置顶，
+                                // 进去是原生板块，不拉起外部 App
+                                onOpenSecondClass = { navController.navigate("secondClass") },
+                                // 安心仓（v1.21.0）：自建文件仓库，WebView 承载，
+                                // 额外补了网页上传的文件选择器与下载到本地
+                                onOpenWarehouse = { navController.navigate("warehouse") },
+                                onOpenCurriculum = { navController.navigate("curriculum") },
+                                onOpenFitness = { navController.navigate("fitness") },
+                                onOpenOneStop = { navController.navigate("onestop") },
                                 onOpenEvaluation = { navController.navigate("evaluation") },
                                 onOpenSettings = { navController.navigate("settings") }
                             )
@@ -245,6 +269,189 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
+                        // ---------- v1.19.0 第二课堂（校园通内置板块，功能对齐官方首页） ----------
+                        // 不跳第二课堂 App、不套 WebView：学分、活动、报名都是原生页面，
+                        // 数据走爱安财平台的 JSON 接口，鉴权复用主 App 的 CAS 票据。
+                        // 八个宫格各对应一条路由，返回手势始终是「回到上一级」。
+                        composable("secondClass") {
+                            cn.aufe.campus.ui.secondclass.SecondClassScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenHall = { navController.navigate("secondClassHall") },
+                                onOpenMine = { navController.navigate("secondClassMine") },
+                                onOpenPractice = { navController.navigate("secondClassPractice") },
+                                onOpenClub = { navController.navigate("secondClassClub") },
+                                onOpenLabor = { navController.navigate("secondClassLabor") },
+                                onOpenPrize = { navController.navigate("secondClassPrize") },
+                                onOpenScore = { navController.navigate("secondClassScore") },
+                                onOpenManage = { navController.navigate("secondClassManage") },
+                                onOpenNews = { navController.navigate("secondClassNews") },
+                                onOpenNewsDetail = { id -> navController.navigate("secondClassNewsDetail/$id") },
+                                onOpenDetail = { id -> navController.navigate("secondClassDetail/$id") }
+                            )
+                        }
+                        composable("secondClassHall") {
+                            cn.aufe.campus.ui.secondclass.ActivityListScreen(
+                                mode = cn.aufe.campus.ui.secondclass.ActivityMode.HALL,
+                                onBack = { navController.popBackStack() },
+                                onOpenDetail = { id -> navController.navigate("secondClassDetail/$id") }
+                            )
+                        }
+                        composable("secondClassMine") {
+                            cn.aufe.campus.ui.secondclass.ActivityListScreen(
+                                mode = cn.aufe.campus.ui.secondclass.ActivityMode.MINE,
+                                onBack = { navController.popBackStack() },
+                                onOpenDetail = { id -> navController.navigate("secondClassDetail/$id") }
+                            )
+                        }
+                        composable("secondClassManage") {
+                            cn.aufe.campus.ui.secondclass.ActivityListScreen(
+                                mode = cn.aufe.campus.ui.secondclass.ActivityMode.MANAGE,
+                                onBack = { navController.popBackStack() },
+                                onOpenDetail = { id -> navController.navigate("secondClassDetail/$id") },
+                                onOpenApplies = { id, title ->
+                                    navController.navigate(
+                                        "secondClassApplies/$id?title=" + android.net.Uri.encode(title)
+                                    )
+                                }
+                            )
+                        }
+                        composable(
+                            "secondClassApplies/{id}?title={title}",
+                            arguments = listOf(
+                                androidx.navigation.navArgument("title") {
+                                    type = androidx.navigation.NavType.StringType
+                                    defaultValue = ""
+                                }
+                            )
+                        ) { entry ->
+                            cn.aufe.campus.ui.secondclass.ApplyReviewScreen(
+                                activityId = entry.arguments?.getString("id").orEmpty(),
+                                activityTitle = entry.arguments?.getString("title").orEmpty(),
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable("secondClassLabor") {
+                            cn.aufe.campus.ui.secondclass.ActivityListScreen(
+                                mode = cn.aufe.campus.ui.secondclass.ActivityMode.LABOR,
+                                onBack = { navController.popBackStack() },
+                                onOpenDetail = { id -> navController.navigate("secondClassDetail/$id") }
+                            )
+                        }
+                        composable("secondClassClub") {
+                            cn.aufe.campus.ui.secondclass.ClubScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenDetail = { id -> navController.navigate("secondClassClubDetail/$id") }
+                            )
+                        }
+                        composable("secondClassClubDetail/{id}") { entry ->
+                            cn.aufe.campus.ui.secondclass.ClubDetailScreen(
+                                clubId = entry.arguments?.getString("id").orEmpty(),
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable("secondClassPractice") {
+                            cn.aufe.campus.ui.secondclass.PracticeScreen(
+                                onBack = { navController.popBackStack() },
+                                onRegister = { sid ->
+                                    navController.navigate("secondClassTeamForm?sessionId=$sid")
+                                },
+                                onOpenTeam = { id ->
+                                    navController.navigate("secondClassTeamForm?teamId=$id")
+                                },
+                                onOpenMembers = { id, name ->
+                                    navController.navigate(
+                                        "secondClassTeamMembers?teamId=$id&name=" +
+                                            android.net.Uri.encode(name)
+                                    )
+                                }
+                            )
+                        }
+                        composable(
+                            route = "secondClassTeamMembers?teamId={teamId}&name={name}",
+                            arguments = listOf(
+                                androidx.navigation.navArgument("teamId") {
+                                    type = androidx.navigation.NavType.StringType
+                                    defaultValue = ""
+                                },
+                                androidx.navigation.navArgument("name") {
+                                    type = androidx.navigation.NavType.StringType
+                                    defaultValue = ""
+                                }
+                            )
+                        ) { entry ->
+                            cn.aufe.campus.ui.secondclass.TeamMemberScreen(
+                                teamId = entry.arguments?.getString("teamId").orEmpty(),
+                                teamName = entry.arguments?.getString("name").orEmpty(),
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable(
+                            route = "secondClassTeamForm?teamId={teamId}&sessionId={sessionId}",
+                            arguments = listOf(
+                                androidx.navigation.navArgument("teamId") {
+                                    type = androidx.navigation.NavType.StringType
+                                    defaultValue = ""
+                                },
+                                androidx.navigation.navArgument("sessionId") {
+                                    type = androidx.navigation.NavType.StringType
+                                    defaultValue = ""
+                                }
+                            )
+                        ) { entry ->
+                            cn.aufe.campus.ui.secondclass.TeamFormScreen(
+                                teamId = entry.arguments?.getString("teamId").orEmpty(),
+                                sessionId = entry.arguments?.getString("sessionId").orEmpty(),
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable("curriculum") {
+                            cn.aufe.campus.ui.curriculum.CurriculumScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable("fitness") {
+                            cn.aufe.campus.ui.fitness.FitnessScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable("warehouse") {
+                            cn.aufe.campus.ui.warehouse.WarehouseScreen(
+                                onClose = { navController.popBackStack() }
+                            )
+                        }
+                        composable("onestop") {
+                            cn.aufe.campus.ui.onestop.OneStopScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable("secondClassPrize") {
+                            cn.aufe.campus.ui.secondclass.PrizeScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable("secondClassScore") {
+                            cn.aufe.campus.ui.secondclass.ScoreDetailScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable("secondClassNews") {
+                            cn.aufe.campus.ui.secondclass.NewsListScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenDetail = { id -> navController.navigate("secondClassNewsDetail/$id") }
+                            )
+                        }
+                        composable("secondClassNewsDetail/{id}") { entry ->
+                            cn.aufe.campus.ui.secondclass.NewsDetailScreen(
+                                newsId = entry.arguments?.getString("id").orEmpty(),
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable("secondClassDetail/{id}") { entry ->
+                            cn.aufe.campus.ui.secondclass.SecondClassDetailScreen(
+                                activityId = entry.arguments?.getString("id").orEmpty(),
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
                         composable("evaluation") {
                             EvaluationScreen(vm = fvm, onBack = { navController.popBackStack() })
                         }
@@ -273,10 +480,46 @@ class MainActivity : ComponentActivity() {
                         composable("about") {
                             AboutScreen(onBack = { navController.popBackStack() })
                         }
+                        // ---------- v1.13.0 学习通（任务点 + 通知） ----------
+                        composable("chaoxing") {
+                            cn.aufe.campus.ui.chaoxing.ChaoxingScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenBrowser = { url -> context.openInBrowser(url) }
+                            )
+                        }
+                        // ---------- v1.16.1 学习通课表一键授权 ----------
+                        // 入口是课表接口本身，不是 passport2 的 SSO 链接：
+                        // 有会话直接回 JSON 并自动关闭；没会话则 302 到登录页，
+                        // 登录完被 refer 送回接口，kb 顺势建立会话。
+                        composable("chxScheduleAuth") {
+                            cn.aufe.campus.ui.chaoxing.ChxKbAuthScreen(
+                                onClose = {
+                                    navController.popBackStack()
+                                    cn.aufe.campus.chxtt.ChxTimetableStore.refresh(force = true)
+                                },
+                                onAuthorized = {
+                                    navController.popBackStack()
+                                    cn.aufe.campus.chxtt.ChxTimetableStore.refresh(force = true)
+                                }
+                            )
+                        }
+                        // ---------- v1.16.0 安财小智（原生对话） ----------
+                        composable("zhixin") {
+                            cn.aufe.campus.ui.zhixin.ZhixinScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
                         // v1.11.9：智慧校园的内嵌 WebView 路由已撤除，改为直接用系统浏览器打开
                         // （见上面的 onOpenSmartCampus）。门户是深信服电脑端控制台，
                         // App 内嵌时导航条能出来、卡片区始终空白，浏览器里则一切正常。
                     }
+
+                    // 学习通抓取用的隐藏承载（1dp，不可见）。
+                    // 必须在 NavHost **之外**：放任何路由里都会在切页时被销毁，
+                    // WebView 一销毁，课表页顶部的进度就再也拿不到数据了。
+                    cn.aufe.campus.chx.ChaoxingStore.ChxHost()
+                    // v1.14.0：学习通课表另一个隐藏承载（各建各的，互不干扰）
+                    cn.aufe.campus.chxtt.ChxTimetableStore.ChxTimetableHost()
                 }
             }
         }
@@ -303,6 +546,12 @@ class MainActivity : ComponentActivity() {
         runCatching { cn.aufe.campus.service.KeepAliveManager.restoreIfEnabled(this) }
         // 回前台重建课表小组件：跨天、下课、学期周次变化都能立刻反映到桌面
         runCatching { cn.aufe.campus.widget.ScheduleWidgetSync.requestUpdate(this) }
+        // 从「安装未知应用」授权页返回：权限开了就接着装，不用用户再点一次
+        runCatching { UpdateDialog.resumePendingInstall(this) }
+        // 每次回到前台再查一次更新。
+        // v1.27.1 只在 onCreate 查，而本应用有常驻前台服务，进程可能几天不死，
+        // 于是「发了新版本再打开 App」永远走不到检查逻辑 —— 这是不弹窗的主因。
+        runCatching { UpdateDialog.checkSilently(this, lifecycleScope) }
     }
 }
 
@@ -328,22 +577,34 @@ private fun Context.openInBrowser(url: String) {
 }
 
 /**
- * 拉起「取件码」页（v1.12.0，移植自 HandyCode）。
+ * 拉起「快递助手」（v1.31.0 替换原取件码）。
  *
- * 它是一整个原生 Activity（淘宝 + 拼多多两张卡片），不走 Compose 导航，
- * 所以菜单和桌面小卡片都用这个方法进。
+ * 它是独立的一整套 Compose 页面（身份码 / 快递 / 我的），
+ * 从菜单、桌面 2×2 小组件进入。
  *
- * @param provider 可选 `"taobao"` / `"pinduoduo"`，直接定位到对应平台；
- *                 不传则沿用上次停留的平台（页面自己记在 SharedPreferences 里）。
+ * @param platform 可选 PDD / TAOBAO / JD / SF，传了直接落到身份码并选中该平台。
  */
-private fun Context.openParcelCode(provider: String? = null) {
+private fun Context.openExpressAssistant(platform: String? = null) {
     runCatching {
-        val intent = Intent(this, com.fairycrane.handycode.ParcelCodeActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (!provider.isNullOrBlank()) intent.putExtra("provider", provider)
+        val intent = Intent().apply {
+            setClassName(packageName, "com.aggapp.app.ui.MainActivity")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (!platform.isNullOrBlank()) putExtra("open_id_platform", platform)
+        }
         startActivity(intent)
     }.onFailure {
-        android.widget.Toast.makeText(this, "取件码页面打不开：${it.message}", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(this, "快递助手打不开：${it.message}", android.widget.Toast.LENGTH_LONG).show()
+    }
+}
+
+/** 拉起「U净洗衣」首页（仅保留洗衣业务）。 */
+private fun Context.openUJingLaundry() {
+    runCatching {
+        val intent = Intent(this, cn.aufe.campus.ujing.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
+    }.onFailure {
+        android.widget.Toast.makeText(this, "U净洗衣打不开：${it.message}", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 

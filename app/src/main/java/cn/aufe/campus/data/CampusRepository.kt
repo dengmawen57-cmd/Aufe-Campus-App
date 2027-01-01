@@ -32,6 +32,7 @@ import cn.aufe.campus.data.model.RepairSubmit
 import cn.aufe.campus.data.model.ScoreDetailItem
 import cn.aufe.campus.data.model.ScoreRecord
 import cn.aufe.campus.data.model.ScoreReport
+import cn.aufe.campus.data.model.SelectResult
 import cn.aufe.campus.data.model.SelectableCourse
 import cn.aufe.campus.data.model.SelectedCourse
 import cn.aufe.campus.data.model.TermItem
@@ -47,7 +48,14 @@ class CampusRepository(private val auth: AuthManager) {
     // ---------- 教务 ----------
 
     suspend fun loadSchedule(): JwApi.CourseListResult = withContext(Dispatchers.IO) {
-        auth.jwApi.fetchCourseList()
+        // 课表以教务「我的课表」页接口为准（任何时候都有数据）；
+        // 选课接口的 yxkclist 只在选课阶段有值，作为兜底。
+        val fromPage = runCatching { auth.jwApi.fetchCurriculumSchedule() }.getOrNull()
+        if (!fromPage.isNullOrEmpty()) {
+            JwApi.CourseListResult(selected = fromPage)
+        } else {
+            auth.jwApi.fetchCourseList()
+        }
     }
 
     /**
@@ -66,7 +74,24 @@ class CampusRepository(private val auth: AuthManager) {
     }
 
     suspend fun loadPlanCourses(): JwApi.CourseListResult = withContext(Dispatchers.IO) {
-        auth.jwApi.fetchCourseList()
+        val r = auth.jwApi.fetchCourseList()
+        // v1.28.12：选课接口返回的已选课程（yxkclist）有时不带 timeAndPlaceList，
+        // 没有时间地点就无法判断与可选课程是否冲突；缺时间时用「我的课表」补全 slots。
+        if (r.selected.isEmpty() || r.selected.all { it.slots.isNotEmpty() }) {
+            r
+        } else {
+            val schedule = runCatching { auth.jwApi.fetchCurriculumSchedule() }.getOrNull().orEmpty()
+            if (schedule.isEmpty()) r
+            else {
+                val byKey = schedule.associateBy { "${it.courseNo}@${it.classSeq}" }
+                r.copy(
+                    selected = r.selected.map { c ->
+                        if (c.slots.isNotEmpty()) c
+                        else byKey["${c.courseNo}@${c.classSeq}"]?.let { c.copy(slots = it.slots) } ?: c
+                    }
+                )
+            }
+        }
     }
 
     suspend fun searchFreeCourses(
@@ -81,6 +106,17 @@ class CampusRepository(private val auth: AuthManager) {
         withContext(Dispatchers.IO) {
             auth.jwApi.submitSelection(courses, dealType)
         }
+
+    /** 真实退课（v1.28.11）：走教务退课删除接口 */
+    suspend fun dropSelection(courses: List<SelectedCourse>): String =
+        withContext(Dispatchers.IO) {
+            auth.jwApi.dropSelection(courses)
+        }
+
+    /** 选课结果（v1.32.0）：周课表 + 全部课程清单（教务 courseSelectResult 页数据） */
+    suspend fun loadSelectResult(): SelectResult = withContext(Dispatchers.IO) {
+        auth.jwApi.fetchSelectResult()
+    }
 
     suspend fun loadPlan(): Pair<PlanOverview, List<PlanGroup>> = withContext(Dispatchers.IO) {
         auth.jwApi.fetchPlan()
@@ -120,8 +156,12 @@ class CampusRepository(private val auth: AuthManager) {
 
     // ---------- 爱安财 ----------
 
+    /**
+     * 第二课堂学分：优先走官方 App 的 JSON 接口（有「学校认定分」和评定说明），
+     * 拿不到再回退成绩单页面。
+     */
     suspend fun loadScoreDetail(): ScoreReport = withContext(Dispatchers.IO) {
-        auth.dektApi.fetchScoreDetail(auth.dektToken())
+        auth.dektApi.fetchScoreOverview(auth.dektToken())
     }
 
     suspend fun loadCertificate(): ScoreReport = withContext(Dispatchers.IO) {

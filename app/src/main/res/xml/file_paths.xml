@@ -6,5 +6,21 @@
 -->
 <paths>
     <cache-path name="logs" path="logs/" />
+    <!-- 快递助手：分享二维码 / 登录截图等临时文件 -->
+    <cache-path name="share" path="share/" />
+    <cache-path name="cache_root" path="." />
     <files-path name="crash" path="." />
+    <!-- 安心仓在 Android 9 及以下把文件下到这里，打开时要能给出授权 Uri -->
+    <external-files-path name="downloads" path="Download/" />
+    <!-- 课表导出图片（v1.25.0） -->
+    <external-files-path name="exports" path="exports/" />
+
+    <!--
+        App 内更新（v1.27.0）：APK 下到外部私有目录的 download/ 下。
+        外部存储不可用时 AppUpdater 会退回 cacheDir/download/，
+        所以这里两条都要配，否则 FileProvider 会抛
+        "Failed to find configured root that contains ..."。
+    -->
+    <external-files-path name="apk" path="download/" />
+    <cache-path name="apk_cache" path="download/" />
 </paths>

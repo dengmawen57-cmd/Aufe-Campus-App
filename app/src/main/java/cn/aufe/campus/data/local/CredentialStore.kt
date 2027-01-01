@@ -6,7 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
 /**
- * 加密凭据存储（对齐彩带小工具 CredentialStore，并做了「永不因密钥问题丢登录」加固）
+ * 加密凭据存储（对齐同类实现的 CredentialStore，并做了「永不因密钥问题丢登录」加固）
  *
  * 为什么要独立于 Cookie：
  * - Cookie 是服务端会话，有真实过期时间；本机凭据是我们自己的恢复凭据。

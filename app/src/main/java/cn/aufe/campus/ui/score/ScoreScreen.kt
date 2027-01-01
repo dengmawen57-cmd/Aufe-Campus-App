@@ -9,12 +9,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import cn.aufe.campus.ui.components.ExpressiveCard
+import cn.aufe.campus.ui.components.HeroShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +53,7 @@ import cn.aufe.campus.data.model.ScoreItem
 import cn.aufe.campus.data.model.ScoreReport
 import cn.aufe.campus.ui.CampusViewModel
 import cn.aufe.campus.ui.components.ErrorBox
+import cn.aufe.campus.ui.components.ScrollFade
 import cn.aufe.campus.ui.components.LoadingBox
 import cn.aufe.campus.ui.components.TagChip
 
@@ -57,34 +64,22 @@ fun ScoreScreen(vm: CampusViewModel) {
     LaunchedEffect(Unit) { vm.loadScore() }
 
     Column(Modifier.fillMaxWidth()) {
-        // 标题栏
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.primary)
-                .padding(start = 20.dp, end = 20.dp, top = 44.dp, bottom = 14.dp)
+        // 标题栏（v1.15.0：主色条换成大标题，跟课表/我的保持同一套骨架）
+        Column(
+            Modifier.padding(start = 20.dp, end = 20.dp, top = 50.dp, bottom = 4.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.EmojiEvents, null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(
-                        "第二课堂成绩单",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Text(
-                        "爱安财 · 安徽财经大学第二课堂平台",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                    )
-                }
-            }
+            Text(
+                "第二课堂成绩单",
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "爱安财 · 安徽财经大学第二课堂平台",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         when {
@@ -96,137 +91,246 @@ fun ScoreScreen(vm: CampusViewModel) {
     }
 }
 
+/** 成绩英雄卡：明细合计 + 学校认定 + 达标徽章 + 学生信息 */
 @Composable
-private fun ScoreContent(report: ScoreReport) {
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+private fun ScoreHeroCard(report: ScoreReport) {
+    val scheme = MaterialTheme.colorScheme
+    val onCard = scheme.onPrimaryContainer
+    ExpressiveCard(
+        shape = HeroShape,
+        color = scheme.primaryContainer,
+        padding = PaddingValues(20.dp)
     ) {
-        // 总分卡片
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
+        Box(Modifier.fillMaxWidth()) {
+            // 右上两枚半透明圆：呼应官方成绩单卡片的装饰。用 offset 摆到卡片外面，
+            // 由卡片自身的 clip(shape) 收边，于是只会露出圆弧而不会露出方角。
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 78.dp, y = (-92).dp)
+                    .size(210.dp)
+                    .background(Color.White.copy(alpha = 0.065f), CircleShape)
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 4.dp, y = (-30).dp)
+                    .size(120.dp)
+                    .background(Color.White.copy(alpha = 0.05f), CircleShape)
+            )
+
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        // 官方口径下就叫「第二课堂学分」，与手机上第二课堂 App 的标题一字不差；
+                        // HTML 兜底时说明这个数字是"明细合计"，避免与认定分混淆
+                        when {
+                            report.official -> "第二课堂学分"
+                            report.hasGap -> "明细合计"
+                            else -> "第二课堂总学分"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = onCard.copy(alpha = 0.78f)
+                    )
+                    Spacer(Modifier.weight(1f))
+                    report.adopted?.let { AdoptBadge(it, onCard, scheme.error) }
+                }
+                Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 2.dp)) {
+                    Text(
+                        fmtScore(report.displayScore),
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight(800),
+                        letterSpacing = (-1.2).sp,
+                        color = onCard
+                    )
+                    Text(
+                        " 分",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = onCard.copy(alpha = 0.8f),
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+                }
+                Text(
+                    scoreSubtitle(report),
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
+                    color = onCard.copy(alpha = 0.72f),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                // 官方口径已经把评定说明拼进副行了，再挂一个胶囊就是同一句话说两遍；
+                // 只有走 HTML 兜底（拿不到认定分）时才把说明单独摆出来
+                if (!report.official && report.evaluationNote.isNotBlank()) {
+                    Box(
+                        Modifier
+                            .padding(top = 10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(onCard.copy(alpha = 0.10f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(report.evaluationNote, fontSize = 11.5.sp, color = onCard)
+                    }
+                }
+
+                Box(
                     Modifier
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    cn.aufe.campus.ui.theme.AufeBlueDark
-                                )
-                            )
-                        )
-                        .padding(20.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            "总分",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.padding(bottom = 6.dp, end = 6.dp)
-                        )
-                        Text(
-                            String.format(java.util.Locale.CHINA, "%.2f", report.totalScore),
-                            fontSize = 44.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Text(
-                            " 分",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                    }
-                    if (report.evaluation.isNotBlank() || report.evaluationNote.isNotBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Filled.Info, null,
-                                tint = Color(0xFFFFD54F),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                listOf("评定：${report.evaluation}", report.evaluationNote)
-                                    .filter { it.isNotBlank() && it != "评定：" }
-                                    .joinToString(" · "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth()) {
-                        InfoCell("姓名", report.userName, Modifier.weight(1f))
-                        InfoCell("学号", report.userNo, Modifier.weight(1f))
-                    }
+                        .padding(vertical = 14.dp)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(onCard.copy(alpha = 0.12f))
+                )
+                Row(Modifier.fillMaxWidth()) {
+                    InfoCell("姓名", report.userName, Modifier.weight(1f))
+                    InfoCell("学号", report.userNo, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    InfoCell("年级", report.grade, Modifier.weight(1f))
+                    InfoCell("班级", report.className, Modifier.weight(1f))
+                }
+                if (report.college.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
-                    Row(Modifier.fillMaxWidth()) {
-                        InfoCell("年级", report.grade, Modifier.weight(1f))
-                        InfoCell("班级", report.className, Modifier.weight(1f))
-                    }
-                    if (report.college.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        InfoCell("学院", report.college, Modifier.weight(1f))
-                    }
+                    InfoCell("学院", report.college, Modifier.weight(1f))
                 }
             }
         }
+    }
+}
 
-        // ---------- 学分明细（可展开，展示分数来源） ----------
-        if (report.groups.isNotEmpty()) {
-            item {
-                Text(
-                    "学分明细 · 点击展开查看每项记录",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-                )
+/**
+ * 达标徽章。
+ *
+ * 未达标用「白底 + 错误色字」：在蓝色卡片上这是唯一一个对比度足够、
+ * 又能一眼看出是"提醒"的组合；达标只做轻提示，不抢主数字。
+ */
+@Composable
+private fun AdoptBadge(adopted: Boolean, onCard: Color, errorColor: Color) {
+    Text(
+        if (adopted) "已达标" else "未达标",
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        color = if (adopted) onCard else errorColor,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (adopted) onCard.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.94f))
+            .padding(horizontal = 11.dp, vertical = 4.dp)
+    )
+}
+
+/** 3.5 而不是 3.50：整数不带小数点，小数最多两位 */
+private fun fmtScore(v: Double): String {
+    if (kotlin.math.abs(v - v.toLong()) < 0.005) return v.toLong().toString()
+    return String.format(java.util.Locale.CHINA, "%.2f", v).trimEnd('0').trimEnd('.')
+}
+
+/**
+ * 主数字下面那行说明。
+ *
+ * 官方口径（[ScoreReport.official]）写「学校认定 1 分 · 社会实践不满1.00分」——
+ * 这与第二课堂 App 完全一致，学生对照时不至于怀疑哪边算错了。
+ * 走 HTML 兜底时没有认定分，只能说明这个数字是五大类相加来的。
+ */
+private fun scoreSubtitle(report: ScoreReport): String {
+    if (report.official) {
+        return buildString {
+            append("学校认定 ").append(fmtScore(report.totalScore)).append(" 分")
+            if (report.evaluationNote.isNotBlank()) {
+                append(" · ").append(report.evaluationNote)
             }
-            items(report.groups.size, key = { "group-${report.groups[it].groupName}-$it" }) { idx ->
-                GroupCard(report.groups[idx])
+        }
+    }
+    return when {
+        report.hasGap -> "五大类相加 · 学校认定 ${fmtScore(report.totalScore)} 分"
+        report.groups.isNotEmpty() -> "五大类相加 · 与学校认定一致"
+        else -> "平台没有返回明细，这里显示的是学校认定分"
+    }
+}
+
+@Composable
+private fun ScoreContent(report: ScoreReport) {
+    val listState = rememberLazyListState()
+    // 展开状态必须放在 LazyColumn **外面**：
+    // 列表把滑出屏幕的 item 回收后，写在 item 里的 remember 会被重置成初始值，
+    // 表现就是「收起一个，滑两下全部又展开了」。放到这里按课组 key 存，滑多远都不丢。
+    val expandedGroups = remember(report) { mutableStateMapOf<String, Boolean>() }
+    ScrollFade(state = listState, modifier = Modifier.fillMaxWidth()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 成绩英雄卡。
+            //
+            // 平台给的「总分」是**学校认定**口径，和五大类明细相加经常对不上
+            // （本校实测：认定 1.00，明细 0.4+0.2+0.5+1.0+1.4=3.5）。
+            // 学生对着明细一项项加会发现少了一截，所以主数字用明细合计，
+            // 认定值紧跟着写在下面，两个都摆出来。
+            item { ScoreHeroCard(report) }
+
+            // ---------- 学分明细（可展开，展示分数来源） ----------
+            if (report.groups.isNotEmpty()) {
+                item {
+                    Text(
+                        "学分明细 · 点击展开查看每项记录",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                    )
+                }
+                items(report.groups.size, key = { "group-${report.groups[it].groupName}-$it" }) { idx ->
+                    val g = report.groups[idx]
+                    val k = "${g.groupName}#$idx"
+                    val defaultOpen = g.items.isNotEmpty()
+                    GroupCard(
+                        g = g,
+                        expanded = expandedGroups[k] ?: defaultOpen,
+                        onToggle = { expandedGroups[k] = !(expandedGroups[k] ?: defaultOpen) }
+                    )
+                }
             }
-        }
 
-        // ---------- 工作履历 ----------
-        item {
-            Text(
-                "工作履历",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-            )
-        }
-        item {
-            RecordSection(
-                icon = Icons.Filled.WorkOutline,
-                items = report.jobs,
-                emptyText = "暂无工作履历记录"
-            )
-        }
+            // ---------- 工作履历 / 获奖信息 ----------
+            //
+            // 这两块来自成绩单页面（HTML），官方学分接口不返回。
+            // 走官方口径时不渲染：否则会出现「暂无工作履历记录」这种假空态 ——
+            // 学生明明有记录，只是这个接口没给，看起来就像丢了数据。
+            if (!report.official) {
+                item {
+                    Text(
+                        "工作履历",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                    )
+                }
+                item {
+                    RecordSection(
+                        icon = Icons.Filled.WorkOutline,
+                        items = report.jobs,
+                        emptyText = "暂无工作履历记录"
+                    )
+                }
 
-        // ---------- 获奖信息 ----------
-        item {
-            Text(
-                "获奖信息",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-            )
-        }
-        item {
-            RecordSection(
-                icon = Icons.Filled.EmojiEvents,
-                items = report.awards,
-                emptyText = "暂无获奖记录"
-            )
-        }
+                item {
+                    Text(
+                        "获奖信息",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                    )
+                }
+                item {
+                    RecordSection(
+                        icon = Icons.Filled.EmojiEvents,
+                        items = report.awards,
+                        emptyText = "暂无获奖记录"
+                    )
+                }
+            }
 
-        item { Spacer(Modifier.height(12.dp)) }
+            item { Spacer(Modifier.height(12.dp)) }
+        }
     }
 }
 
@@ -236,12 +340,12 @@ private fun InfoCell(label: String, value: String, modifier: Modifier = Modifier
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.75f)
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
         )
         Text(
             value.ifBlank { "—" },
             style = MaterialTheme.typography.bodyLarge,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
             maxLines = 1
         )
     }
@@ -249,14 +353,17 @@ private fun InfoCell(label: String, value: String, modifier: Modifier = Modifier
 
 /** 可展开课组卡：左侧分数圆标 + 组名 + 记录数，展开显示每条记录 */
 @Composable
-private fun GroupCard(g: ScoreGroup) {
-    // 有记录的课组默认展开，方便直接看到分数来源
-    var expanded by remember { mutableStateOf(g.items.isNotEmpty()) }
+private fun GroupCard(
+    g: ScoreGroup,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    // 展开状态由外层持有，这里只负责画（有记录的课组默认展开，方便直接看到分数来源）
     Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth().clickable { onToggle() }
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -371,9 +478,9 @@ private fun RecordSection(
     emptyText: String
 ) {
     Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(14.dp)) {

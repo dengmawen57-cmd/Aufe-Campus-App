@@ -73,6 +73,7 @@ import cn.aufe.campus.data.model.PortalRow
 import cn.aufe.campus.data.model.PortalSection
 import cn.aufe.campus.data.model.PortalTabLink
 import cn.aufe.campus.data.net.UploadFile
+import cn.aufe.campus.ui.components.FadeLazyColumn
 import cn.aufe.campus.ui.components.ErrorBox
 import cn.aufe.campus.ui.components.FeatureScaffold
 import cn.aufe.campus.ui.components.LoadingBox
@@ -251,7 +252,7 @@ private fun TabStrip(tabs: List<PortalTabLink>, enabled: Boolean, onClick: (Port
             else MaterialTheme.colorScheme.onSurfaceVariant
             Box(
                 Modifier
-                    .background(bg, RoundedCornerShape(16.dp))
+                    .background(bg, RoundedCornerShape(20.dp))
                     .clickable(enabled = enabled && !selected) { onClick(tab.action) }
                     .padding(horizontal = 14.dp, vertical = 7.dp)
             ) {
@@ -326,7 +327,7 @@ private fun GridBody(
                 )
             }
         } else {
-            LazyColumn(
+            FadeLazyColumn(
                 Modifier.weight(1f),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -488,7 +489,7 @@ private fun FormBody(
         }
     }
 
-    LazyColumn(
+    FadeLazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)

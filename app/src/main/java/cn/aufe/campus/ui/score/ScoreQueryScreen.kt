@@ -60,6 +60,7 @@ import cn.aufe.campus.data.model.ScoreDetailItem
 import cn.aufe.campus.data.model.ScoreRecord
 import cn.aufe.campus.data.model.TermItem
 import cn.aufe.campus.ui.CampusViewModel
+import cn.aufe.campus.ui.components.FadeLazyColumn
 import cn.aufe.campus.ui.components.EmptyBox
 import cn.aufe.campus.ui.components.ErrorBox
 import cn.aufe.campus.ui.components.LoadingBox
@@ -133,7 +134,7 @@ fun ScoreQueryScreen(vm: CampusViewModel, onBack: () -> Unit) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                         } else {
                             Icon(Icons.Filled.Refresh, "刷新")
@@ -141,10 +142,10 @@ fun ScoreQueryScreen(vm: CampusViewModel, onBack: () -> Unit) {
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
-                    actionIconContentColor = MaterialTheme.colorScheme.onPrimary
+                    containerColor = Color.Transparent,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurface
                 )
             )
         }
@@ -222,7 +223,7 @@ private fun AcademicHero(
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
@@ -483,7 +484,7 @@ private fun ScoreList(
         state.loading -> LoadingBox("正在加载本学期成绩…", 200.dp)
         state.error.isNotBlank() -> ErrorBox(state.error, onRetry, 200.dp)
         state.records.isEmpty() -> EmptyBox("该学期暂无成绩记录", 180.dp)
-        else -> LazyColumn(
+        else -> FadeLazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -542,9 +543,9 @@ private fun ScoreList(
 @Composable
 private fun ScoreCard(record: ScoreRecord, clickable: Boolean, onClick: () -> Unit) {
     Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .then(if (clickable) Modifier.clickable { onClick() } else Modifier)

@@ -13,7 +13,9 @@ import cn.aufe.campus.data.api.YktApi
 import cn.aufe.campus.data.local.CredentialStore
 import cn.aufe.campus.data.local.Credentials
 import cn.aufe.campus.data.net.AufeClient
+import cn.aufe.campus.data.net.CaptchaRequiredException
 import cn.aufe.campus.data.net.Endpoints
+import cn.aufe.campus.data.net.InvalidCredentialsException
 import cn.aufe.campus.data.net.PasswordChangeRequiredException
 import cn.aufe.campus.data.net.PersistentCookieStore
 import cn.aufe.campus.util.AppLog
@@ -60,6 +62,14 @@ enum class RestoreResult {
     /** 本机没有任何凭据 */
     NoCredentials,
 
+    /**
+     * 学校要求输入图形验证码（v1.14.6）。
+     *
+     * 这是**交互状态而不是失败**：密码没问题，只是流程卡在人工输入上。
+     * 静默重连拿到它必须原样放弃，不能重试、不能判成密码错、更不能把人踢回登录页。
+     */
+    CaptchaRequired,
+
     /** 服务端明确拒绝密码（密码被改过 / 输错了） */
     BadCredentials,
 
@@ -70,8 +80,16 @@ enum class RestoreResult {
     NetworkError
 }
 
+/** 待用户输入的验证码：图片字节 + 上一次是否输错 */
+data class CaptchaChallenge(val image: ByteArray, val wrong: Boolean = false) {
+    override fun equals(other: Any?): Boolean =
+        other is CaptchaChallenge && wrong == other.wrong && image.contentEquals(other.image)
+
+    override fun hashCode(): Int = 31 * image.contentHashCode() + wrong.hashCode()
+}
+
 /**
- * 认证与会话管理（参照彩带小工具 AuthViewModel，并针对"登录恒定"做了增强）
+ * 认证与会话管理（参照同类实现的 AuthViewModel，并针对"登录恒定"做了增强）
  *
  * ## 通道
  * - 主通道：WebView 登录（VPN 门户 + CAS），对门户改版最稳
@@ -97,13 +115,22 @@ class AuthManager(context: Context) {
     val cookieStore = PersistentCookieStore(appContext)
     val client = AufeClient(cookieStore)
     val jwApi = JwApi(client)
-    val dektApi = DektApi(client)
+    val dektApi = DektApi(client).also { api ->
+        // 爱安财换票失败（CASTGC 过期）时，让它能把"补一次统一身份认证登录"
+        // 交回这里，而不是把一句"登录已失效"直接甩给用户（v1.14.7）
+        api.sessionRefresher = { refreshSessionBlocking() }
+    }
 
     private var yktInstance: YktApi? = null
 
     /** 一卡通 API（懒加载，WebView 登录与 OkHttp 登录通用） */
     @Synchronized
-    fun yktApi(): YktApi = yktInstance ?: YktApi(client).also { yktInstance = it }
+    fun yktApi(): YktApi = yktInstance ?: YktApi(client).also { api ->
+        // 一卡通的 CAS 票据过期时，让它能把"补一次统一身份认证登录"这件事交回这里，
+        // 而不是自己拿一张登录页当余额解析（v1.14.6）
+        api.casLoginRefresher = { refreshSessionBlocking() }
+        yktInstance = api
+    }
 
     /** 进程级协程域：心跳与静默重连使用（不随界面销毁而中断） */
     private val authScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -127,6 +154,22 @@ class AuthManager(context: Context) {
     /** 静默重登成功次数：数据层据此刷新已失效的缓存 */
     private val _loginEpoch = MutableStateFlow(0)
     val loginEpoch = _loginEpoch.asStateFlow()
+
+    /**
+     * 待输入的验证码（v1.14.6）。非空时登录页应弹出验证码对话框；
+     * 用户提交或取消后由 [clearCaptcha] 置空。
+     */
+    private val _captcha = MutableStateFlow<CaptchaChallenge?>(null)
+    val captcha = _captcha.asStateFlow()
+
+    /**
+     * 验证码闸门：静默重连在没人在登录页的情况下撞上验证码，就关掉自动重登一段时间。
+     *
+     * 不关会怎样：心跳每 3 分钟、探活每 6 分钟各来一次，每次都去要一张验证码图片，
+     * 既刷网关风控、又让日志刷屏，而且**永远不可能成功**（没人填）。
+     */
+    @Volatile
+    private var captchaBlockedUntil = 0L
 
     /** 并发闸门：保证同一时刻只有一次"启动恢复"在跑 */
     private val restoreGate = AtomicBoolean(false)
@@ -169,6 +212,40 @@ class AuthManager(context: Context) {
      */
     @Volatile
     private var lastLoginError: String = ""
+
+    /**
+     * 最近一次登录失败的原始原因（v1.14.7，登录页据此给出准确提示）。
+     *
+     * 用户反馈"验证码输对了还是登不进去，也没有任何提示"——根因之一就是
+     * CAS/VPN 那一步的真实失败原因只写进了日志，界面上什么都没有。
+     */
+    fun lastLoginFailure(): String = lastLoginError
+
+    /**
+     * 把 [lastLoginError] 的原始异常串翻译成用户能看懂的一句话（v1.14.7）。
+     *
+     * 登录失败时界面必须说清是"密码错"还是"网络不通"还是"学校要改密"——
+     * 统一回一句"登录失败，请检查网络后重试"等于什么都没说，用户只会反复重试。
+     */
+    fun loginFailureMessage(): String {
+        val raw = lastLoginError
+        return when {
+            raw.isBlank() -> "登录失败，请重试"
+            // 必须排在"密码"之前：它的 message 里也含"密码"两个字
+            raw.contains("PasswordChange") -> "学校要求先修改统一身份认证密码"
+            raw.contains("密码") || raw.contains("Invalid username", true) ||
+                raw.contains("BadCredentials") -> "账号或密码错误，请检查后重试"
+            raw.contains("CAS") || raw.contains("统一认证") || raw.contains("教务") ->
+                "统一身份认证未通过，请检查教务系统密码"
+            raw.contains("超时", true) || raw.contains("timeout", true) ||
+                raw.contains("SocketTimeout") -> "登录超时，请检查校园网后重试"
+            raw.contains("UnknownHost", true) || raw.contains("ConnectException") ||
+                raw.contains("Failed to connect") -> "连不上学校网关，请确认已连接校园网络"
+            raw.contains("TwfID") || raw.contains("RSA") || raw.contains("CSRF") ->
+                "学校登录页结构有变化，请把诊断日志反馈给开发者"
+            else -> "登录失败：${raw.take(80)}"
+        }
+    }
 
     init {
         wireSessionExpired()
@@ -268,6 +345,8 @@ class AuthManager(context: Context) {
         // 换了新的会话 Cookie，一卡通那边的 SSO 必须重新换取一遍，
         // 否则会一直沿用上一个（可能已失效）的 SSO 会话 → 余额永远刷不出来
         runCatching { yktInstance?.invalidateSession() }
+        // 爱安财的票据同理：新的 CAS 会话要用新票，旧票一律作废（v1.14.7）
+        runCatching { dektApi.invalidate() }
         _lastRestore.value = RestoreResult.Success
         _sessionDead.value = false
         _authState.value = AuthState.Authenticated
@@ -392,7 +471,19 @@ class AuthManager(context: Context) {
         // v1.11.4 再把"清完再写"做成真串行：等 removeAllCookies 的回调到了才写。
         // 之前是发完清空请求立刻写，两者挤在同一条队列上时，先写进去的会被清掉。
         val started = AtomicBoolean(false)
-        val start = { if (started.compareAndSet(false, true)) write() }
+        // v1.13.0：removeAllCookies 是**整仓清空**，会连学习通（chaoxing.com）
+        // 的登录态一起铲掉 —— 那是另一套账号，学校会话一过期就要重登学习通，
+        // 体验很差。清仓目的是铲学校网关的死票据，所以先给学习通做个快照，
+        // 清完再写回去；顺序必须在新票据写入之前（cookiePayloads 逐条 setCookie）。
+        val chxBackup = runCatching {
+            com.dmw.chaoxinginbox.data.SessionManager.snapshot()
+        }.getOrDefault(emptyList())
+        val start = {
+            if (started.compareAndSet(false, true)) {
+                runCatching { com.dmw.chaoxinginbox.data.SessionManager.restore(chxBackup) }
+                write()
+            }
+        }
         runCatching { cm.removeAllCookies { start() } }.onFailure { start() }
         // 兜底：个别 ROM 的 removeAllCookies 回调不回来，别把用户卡在空白页
         Handler(Looper.getMainLooper()).postDelayed({ start() }, 400)
@@ -773,12 +864,19 @@ class AuthManager(context: Context) {
         client.sessionRefresher = { refreshSessionBlocking() }
     }
 
-    /** 用户主动触发的 OkHttp 登录（凭据缺省取已保存值） */
+    /**
+     * 用户主动触发的 OkHttp 登录（凭据缺省取已保存值）。
+     *
+     * [captcha] 非空表示这是"用户刚提交了验证码"的第二次调用，
+     * 会复用上一次发图时保存的认证上下文；为空则先取认证页，
+     * 需要验证码时把图片写进 [captcha] 状态并返回失败（UI 据此弹框）。
+     */
     suspend fun loginViaOkHttp(
         vpnUser: String = savedVpnUser(),
         vpnPass: String = savedVpnPass(),
         jwUser: String = savedJwUser(),
-        jwPass: String = savedJwPass()
+        jwPass: String = savedJwPass(),
+        captcha: String = ""
     ): Result<Unit> {
         val user = vpnUser.ifBlank { lastUsedUser() }
         val saved = sessionCredentials()
@@ -792,7 +890,8 @@ class AuthManager(context: Context) {
         if (creds.vpnUser.isBlank() || creds.vpnPass.isBlank()) {
             return Result.failure(IllegalArgumentException("缺少 VPN 账号或密码"))
         }
-        val result = loginAllWithRetry(creds)
+        if (captcha.isBlank()) _captcha.value = null
+        val result = loginAllWithRetry(creds, captcha)
         return if (result == RestoreResult.Success) {
             _sessionDead.value = false
             _authState.value = AuthState.Authenticated
@@ -803,27 +902,52 @@ class AuthManager(context: Context) {
                 when (result) {
                     RestoreResult.BadCredentials -> Exception("账号或密码错误")
                     RestoreResult.PasswordChangeRequired -> PasswordChangeRequiredException()
+                    RestoreResult.CaptchaRequired -> Exception("需要输入验证码")
+                    RestoreResult.NetworkError -> Exception(
+                        loginFailureMessage().takeIf { it != "登录失败，请重试" }
+                            ?: "登录失败，请检查网络后重试"
+                    )
                     else -> Exception("登录失败，请检查网络后重试")
                 }
             )
         }
     }
 
+    /** 用户手动重登时调用：清掉验证码闸门，允许立刻再尝试一次 */
+    fun allowCaptchaRetry() {
+        captchaBlockedUntil = 0L
+    }
+
+    /** 关掉验证码对话框 */
+    fun clearCaptcha() {
+        _captcha.value = null
+    }
+
+    /** 当前是否因为验证码而暂停了自动重登（登录页可据此提示用户手动登录） */
+    fun captchaBlocked(): Boolean = System.currentTimeMillis() < captchaBlockedUntil
+
     /**
      * 完整登录并落盘（静默重连的唯一入口，网络层也复用它）。
      * 只有"密码被拒绝"才标记 credsInvalid 并停止自动重试。
      */
-    private suspend fun loginAllWithRetry(creds: Credentials): RestoreResult =
+    private suspend fun loginAllWithRetry(creds: Credentials, captcha: String = ""): RestoreResult =
         withContext(Dispatchers.IO) {
             var netAttempt = 0
             var rateAttempt = 0
             var credRejects = 0
+            // 整个重试循环复用同一个连接实例（v1.14.7）。
+            // 它内部记住"VPN 门户已登录"，所以 EC 成功、CAS 失败后的重试只补 CAS，
+            // 不会再去要一张验证码 —— 旧实现每轮都 new，于是用户输对了码还是被换新图。
+            val conn = VpnConnection(creds.vpnUser, creds.vpnPass, creds.jwPass, cookieStore)
+            // 验证码一次性：提交过一次就作废，绝不拿同一个码重试
+            var code = captcha.trim()
+            // 清掉上一轮的失败原因，避免界面拿旧原因误导用户
+            lastLoginError = ""
             while (netAttempt < MAX_LOGIN_ATTEMPTS && rateAttempt <= MAX_RATE_RETRY) {
                 val outcome = runCatching {
-                    VpnConnection(creds.vpnUser, creds.vpnPass, creds.jwPass, cookieStore)
-                        .loginAll()
-                        .getOrThrow()
+                    conn.loginAll(code.ifBlank { null }).getOrThrow()
                 }
+                code = ""
                 if (outcome.isSuccess) {
                     onLoginCommitted(creds)
                     return@withContext RestoreResult.Success
@@ -834,9 +958,27 @@ class AuthManager(context: Context) {
                     "${it::class.simpleName}: ${it.message.orEmpty().take(120)}"
                 }.orEmpty()
                 when {
+                    // 验证码：交互状态，不是失败。不重试、不计入失败次数，
+                    // 把图片交给登录页，并关掉静默重连一段时间（没人在登录页填不了）。
+                    error is CaptchaRequiredException -> {
+                        AppLog.i(
+                            "Auth",
+                            "登录需要验证码（${error.image.size} 字节，上一次${if (error.wrong) "错误" else "未提交"}）"
+                        )
+                        _captcha.value = CaptchaChallenge(error.image, error.wrong)
+                        captchaBlockedUntil = System.currentTimeMillis() + CAPTCHA_BLOCK_MS
+                        return@withContext RestoreResult.CaptchaRequired
+                    }
                     error is PasswordChangeRequiredException -> {
                         prefs.edit().putBoolean(KEY_PWD_CHANGE, true).apply()
                         return@withContext RestoreResult.PasswordChangeRequired
+                    }
+                    // 服务端明确回了"账号或密码错误"：这是确定的业务结论，
+                    // 直接采信并如实回报，不再走二次确认（用户越等越迷惑）
+                    error is InvalidCredentialsException -> {
+                        AppLog.w("Auth", "账号或密码被拒绝：${error.message}")
+                        credsInvalid = true
+                        return@withContext RestoreResult.BadCredentials
                     }
                     isCredentialError(error) -> {
                         // v1.11.2：一次拒绝不算数，隔一会儿再用干净会话试一次。
@@ -868,6 +1010,9 @@ class AuthManager(context: Context) {
         AppLog.i("Auth", "登录成功（凭据已落盘）")
         credentialStore.save(creds)
         credsInvalid = false
+        // 这一轮凭证已经过了网关，验证码状态与闸门都该清掉
+        _captcha.value = null
+        captchaBlockedUntil = 0L
         cookieStore.refreshExpiry()
         cookieStore.persist()
         prefs.edit()
@@ -910,6 +1055,11 @@ class AuthManager(context: Context) {
 
     private suspend fun refreshSessionLocked(): Boolean = loginMutex.withLock {
         if (credsInvalid) return@withLock false
+        // 刚撞过验证码：自动重连这条路走不通（没人能填码），关一段时间别刷网关
+        if (System.currentTimeMillis() < captchaBlockedUntil) {
+            AppLog.i("Auth", "自动重登已因验证码暂停，等用户手动登录")
+            return@withLock false
+        }
         val now = SystemClock.elapsedRealtime()
         if (lastRefreshAt > 0 && now - lastRefreshAt < MIN_REFRESH_GAP_MS) {
             // 刚刚才登过：让调用方直接重试，避免同一波请求把登录接口打爆
@@ -1159,6 +1309,14 @@ class AuthManager(context: Context) {
         /** 被网关限流时的冷却基数 */
         private const val MAX_RATE_RETRY = 2
         private const val RATE_LIMIT_BACKOFF_MS = 20_000L
+
+        /**
+         * 撞上验证码后，自动重登静默多久（v1.14.6）。
+         *
+         * 10 分钟：足够让用户看到提示、手动登一次；又不至于久到会话真的过期还没人管。
+         * 用户手动登录成功或点"快速登录"会立刻解除。
+         */
+        private const val CAPTCHA_BLOCK_MS = 10 * 60 * 1000L
 
         /** 两次真实重登之间的最小间隔（防止请求风暴） */
         private const val MIN_REFRESH_GAP_MS = 10_000L

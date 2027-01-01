@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.aufe.campus.data.model.ExamItem
 import cn.aufe.campus.ui.FeatureViewModel
+import cn.aufe.campus.ui.components.FadeLazyColumn
 import cn.aufe.campus.ui.components.ErrorBox
 import cn.aufe.campus.ui.components.FeatureScaffold
 import cn.aufe.campus.ui.components.LoadingBox
@@ -79,7 +80,7 @@ fun ExamScreen(vm: FeatureViewModel, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            else -> LazyColumn(
+            else -> FadeLazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -101,9 +102,9 @@ fun ExamScreen(vm: FeatureViewModel, onBack: () -> Unit) {
 @Composable
 private fun ExamCard(exam: ExamItem) {
     Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(14.dp)) {

@@ -63,9 +63,36 @@ data class OfferedCourse(
     val capacity: String = "",
     /** 选课人数 */
     val selectedCount: String = "",
-    /** 备注/说明 */
+    /** 课余量（教务 bkskyl，可能为空，此时用 容量 - 已选 兜底） */
+    val remaining: String = "",
+    /** 开课院系简称 */
+    val department: String = "",
+    /** 选课模式说明 */
+    val selectMode: String = "",
+    /** 面向班级 */
+    val targetClass: String = "",
+    /** 选课备注 */
     val remark: String = ""
-)
+) {
+    /**
+     * 剩余名额。优先用教务直接给的 bkskyl；旧数据/接口没给时
+     * 用「容量 - 已选」兜底，两者都拿不到就返回 null（卡片不显示余量）。
+     */
+    val remainingCount: Int?
+        get() = remaining.trim().toIntOrNull()
+            ?: capacity.trim().toIntOrNull()?.let { cap ->
+                selectedCount.trim().toIntOrNull()?.let { sel -> (cap - sel).coerceAtLeast(0) }
+            }
+
+    /** 卡片上的余量文案：有余量显示「余量 N」，0 显示「已满」，无数据显示空串 */
+    val remainingLabel: String
+        get() = when {
+            remaining.isNotBlank() && remainingCount == null -> "余量 $remaining"
+            remainingCount != null && remainingCount!! > 0 -> "余量 $remainingCount"
+            remainingCount != null -> "已满"
+            else -> ""
+        }
+}
 
 /** 一页开课记录 + 总条数（用于"加载更多"判断到底了没） */
 data class CourseQueryPage(

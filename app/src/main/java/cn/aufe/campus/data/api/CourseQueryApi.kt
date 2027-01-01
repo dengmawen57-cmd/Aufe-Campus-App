@@ -126,7 +126,11 @@ class CourseQueryApi(private val client: AufeClient) {
             examType = str(o, "kslxmc"),
             capacity = str(o, "bkskrl"),
             selectedCount = str(o, "xss"),
-            remark = str(o, "xkmssm")
+            remaining = str(o, "bkskyl"),
+            department = str(o, "kkxsjc"),
+            selectMode = str(o, "xkmssm"),
+            targetClass = str(o, "mxbj"),
+            remark = str(o, "xkbz")
         )
     }
 

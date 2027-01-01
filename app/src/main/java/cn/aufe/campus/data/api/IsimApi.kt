@@ -11,7 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 宿舍电费（移植自彩带小工具 ISIMService）。
+ * 宿舍电费（移植自同类实现的 ISIMService）。
  *
  * 注意两点与其它系统不同：
  * 1) 主机**无 :8118 端口**

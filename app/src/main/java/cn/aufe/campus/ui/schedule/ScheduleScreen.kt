@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -34,6 +37,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,14 +59,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.aufe.campus.data.local.ScheduleSourcePrefs
 import cn.aufe.campus.data.model.CourseSlot
 import cn.aufe.campus.data.model.SelectedCourse
 import cn.aufe.campus.ui.CampusViewModel
+import cn.aufe.campus.ui.components.ScrollFade
+import cn.aufe.campus.ui.components.EmptyActionBox
 import cn.aufe.campus.ui.components.ErrorBox
+import cn.aufe.campus.ui.components.GridPulseDots
 import cn.aufe.campus.ui.components.InfoRow
 import cn.aufe.campus.ui.components.LoadingBox
 import cn.aufe.campus.ui.components.SectionCard
@@ -97,9 +106,31 @@ private fun todayDay(): Int = ScheduleUtils.todayDay()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleScreen(vm: CampusViewModel, onOpenYkt: () -> Unit = {}) {
+fun ScheduleScreen(
+    vm: CampusViewModel,
+    onOpenYkt: () -> Unit = {},
+    onOpenChaoxing: () -> Unit = {},
+    /** v1.16.0：打开学习通课表页，让服务端给 kb 域补发一次会话票据 */
+    onOpenChxScheduleAuth: () -> Unit = {},
+    /** v1.25.0：教师课表 / 班级课表查询 */
+    onOpenCurriculumQuery: () -> Unit = {}
+) {
     val state by vm.schedule.collectAsState()
     val ykt by vm.ykt.collectAsState()
+    // v1.13.0：全部任务点完成进度（学习通），显示在标题栏右侧空白处
+    val chx by cn.aufe.campus.chx.ChaoxingStore.state.collectAsState()
+    // v1.14.0：课表数据源（教务 / 学习通），设置页可切
+    val context = LocalContext.current
+    val sourceVersion by ScheduleSourcePrefs.version.collectAsState()
+    val useChx = remember(sourceVersion) { ScheduleSourcePrefs.isChaoxing(context) }
+    val chxTt by cn.aufe.campus.chxtt.ChxTimetableStore.state.collectAsState()
+
+    // 当前数据源对应的数据 / 状态：格子、明细、加载态、错误提示全部走这里，
+    // 下面的 UI 不用关心自己显示的是哪一份课表
+    val courses = if (useChx) chxTt.courses else state.courses
+    val loading = if (useChx) chxTt.loading else state.loading
+    val loadError = if (useChx) chxTt.error else state.error
+
     val serverWeek = currentWeek()
     var autoWeek by remember { mutableIntStateOf(serverWeek) }
     var week by rememberSaveable { mutableIntStateOf(serverWeek) }
@@ -113,6 +144,32 @@ fun ScheduleScreen(vm: CampusViewModel, onOpenYkt: () -> Unit = {}) {
     LaunchedEffect(Unit) {
         vm.loadSchedule()
         vm.loadYktBalance()
+        // 学习通任务点：等隐藏承载容器挂到窗口上再抓（通常一个帧就够）。
+        // 5 分钟内重复进课表页不会重抓，避免每次切 tab 都跑一遍 20 多门课的请求。
+        repeat(15) {
+            if (cn.aufe.campus.chx.ChaoxingStore.hostReady()) {
+                cn.aufe.campus.chx.ChaoxingStore.autoRefreshIfStale()
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(100)
+        }
+    }
+
+    /**
+     * 学习通课表：只有把数据源切到学习通时才同步。
+     *
+     * 同样要等 1dp 宿主挂上（WebView 不在窗口上执行不了 JS），
+     * 30 分钟内抓过就不重复抓 —— 每次进课表页都重来一遍接口会明显拖慢首屏。
+     */
+    LaunchedEffect(useChx) {
+        if (!useChx) return@LaunchedEffect
+        repeat(15) {
+            if (cn.aufe.campus.chxtt.ChxTimetableStore.hostReady()) {
+                cn.aufe.campus.chxtt.ChxTimetableStore.refresh()
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(100)
+        }
     }
 
     // 课表加载完（可能刚和教务对过周次）后，重新读一次本周并保持选中
@@ -123,30 +180,31 @@ fun ScheduleScreen(vm: CampusViewModel, onOpenYkt: () -> Unit = {}) {
     }
 
     // 详情弹窗中的课程对象
-    val detail = state.courses.firstOrNull { "${it.courseNo}|${it.classSeq}|${it.courseName}" == detailCourse }
+    val detail = courses.firstOrNull { "${it.courseNo}|${it.classSeq}|${it.courseName}" == detailCourse }
 
     Column(Modifier.fillMaxWidth()) {
-        // 顶部标题栏
+        // 顶部标题栏（v1.15.0：不再是一条主色底，改成页面底色 + 大标题）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.primary)
-                .padding(start = 20.dp, end = 8.dp, top = 44.dp, bottom = 12.dp),
+                .padding(start = 20.dp, end = 8.dp, top = 50.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     "我的课表",
-                    fontSize = 22.sp,
+                    fontSize = 25.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimary
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                val total = state.courses.size
-                val credits = state.courses.sumOf { it.credit }
+                Spacer(Modifier.height(3.dp))
+                val total = courses.size
+                val credits = courses.sumOf { it.credit }
                 Text(
-                    "本学期 $total 门课程 · ${trimZero(credits)} 学分",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                    if (useChx) "学习通课表 · 本学期 $total 门课程"
+                    else "本学期 $total 门课程 · ${trimZero(credits)} 学分",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 // 一卡通余额：点击进一卡通页；获取失败时点击重试
                 val balanceText = when {
@@ -157,9 +215,9 @@ fun ScheduleScreen(vm: CampusViewModel, onOpenYkt: () -> Unit = {}) {
                 }
                 Row(
                     modifier = Modifier
-                        .padding(top = 8.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f))
+                        .padding(top = 9.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .clickable {
                             if (ykt.balanceError.isNotBlank()) vm.loadYktBalance(force = true)
                             else onOpenYkt()
@@ -170,26 +228,47 @@ fun ScheduleScreen(vm: CampusViewModel, onOpenYkt: () -> Unit = {}) {
                     Icon(
                         Icons.Filled.CreditCard,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(14.dp)
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(13.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
                         balanceText,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.95f)
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            IconButton(onClick = { vm.loadSchedule(force = true) }) {
-                if (state.loading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
+            cn.aufe.campus.ui.chaoxing.TaskProgressBadge(
+                percent = chx.percent,
+                done = chx.summary?.completed ?: 0,
+                total = chx.summary?.total ?: 0,
+                loading = chx.loading,
+                loggedIn = chx.loggedIn,
+                inited = chx.inited,
+                hasError = chx.error.isNotBlank(),
+                onClick = onOpenChaoxing,
+                onPrimary = false
+            )
+            Spacer(Modifier.width(4.dp))
+            IconButton(onClick = onOpenCurriculumQuery) {
+                Icon(
+                    Icons.Filled.GridView, "课表查询",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = {
+                if (useChx) cn.aufe.campus.chxtt.ChxTimetableStore.refresh(force = true)
+                else vm.loadSchedule(force = true)
+            }) {
+                if (loading) {
+                    GridPulseDots(boxSize = 18.dp)
                 } else {
-                    Icon(Icons.Filled.Refresh, "刷新", tint = MaterialTheme.colorScheme.onPrimary)
+                    Icon(
+                        Icons.Filled.Refresh, "刷新",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -231,16 +310,60 @@ fun ScheduleScreen(vm: CampusViewModel, onOpenYkt: () -> Unit = {}) {
         }
 
         when {
-            state.loading && state.courses.isEmpty() -> LoadingBox("正在获取课程表…", 300.dp)
-            state.error.isNotBlank() && state.courses.isEmpty() ->
-                ErrorBox(state.error, { vm.loadSchedule(force = true) }, 300.dp)
-            else -> ScheduleContent(
-                courses = state.courses,
-                week = week,
-                today = today,
-                isCurrentWeek = isCurrentWeek,
-                onCourseClick = { detailCourse = "${it.courseNo}|${it.classSeq}|${it.courseName}" }
-            )
+            loading && courses.isEmpty() ->
+                LoadingBox(if (useChx) "正在同步学习通课表…" else "正在获取课程表…", 300.dp)
+
+            // 学习通未登录：这不是错误，是"还没登录"，给一条明确的出路
+            useChx && !chxTt.loggedIn && courses.isEmpty() ->
+                EmptyActionBox(
+                    text = "学习通还没登录（学习通账号与学校统一认证是两套账号）",
+                    actionText = "去登录学习通",
+                    onAction = onOpenChaoxing,
+                    height = 300.dp
+                )
+
+            loadError.isNotBlank() && courses.isEmpty() ->
+                Column(Modifier.fillMaxWidth()) {
+                    ErrorBox(loadError, {
+                        if (useChx) cn.aufe.campus.chxtt.ChxTimetableStore.refresh(force = true)
+                        else vm.loadSchedule(force = true)
+                    }, if (useChx) 250.dp else 300.dp)
+                    // 学习通账号登录着、但课表子站没票据时，唯一的解就是在那个域里
+                    // 真访问一次。给一条显式的出路，比让用户去猜"重新登录"强。
+                    if (useChx) {
+                        // 这是唯一的出路，做成实心按钮而不是文字链：
+                        // 之前的文字链太轻，用户点过一次没成之后就再也找不到它了。
+                        Box(
+                            Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            FilledTonalButton(onClick = onOpenChxScheduleAuth) {
+                                Icon(
+                                    Icons.Filled.Key,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("一键授权课表")
+                            }
+                        }
+                    }
+                }
+
+            else -> {
+                // 滚动区两端做虚化：滚到周次条下面时不再被硬切一刀
+                val listState = rememberLazyListState()
+                ScrollFade(state = listState, modifier = Modifier.fillMaxWidth()) {
+                    ScheduleContent(
+                        courses = courses,
+                        week = week,
+                        today = today,
+                        isCurrentWeek = isCurrentWeek,
+                        listState = listState,
+                        onCourseClick = { detailCourse = "${it.courseNo}|${it.classSeq}|${it.courseName}" }
+                    )
+                }
+            }
         }
     }
 
@@ -277,7 +400,11 @@ fun ScheduleScreen(vm: CampusViewModel, onOpenYkt: () -> Unit = {}) {
             onDismissRequest = { detailCourse = null },
             sheetState = sheetState
         ) {
-            CourseDetail(detail)
+            CourseDetail(
+                detail,
+                sourceText = if (useChx) "数据来自学习通课表（老师实际排课的那份）"
+                else "数据来自本科综合教务系统"
+            )
         }
     }
 }
@@ -288,9 +415,11 @@ private fun ScheduleContent(
     week: Int,
     today: Int,
     isCurrentWeek: Boolean,
+    listState: androidx.compose.foundation.lazy.LazyListState,
     onCourseClick: (SelectedCourse) -> Unit
 ) {
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -415,11 +544,11 @@ private fun WeekGrid(
                 for (day in 1..7) {
                     val course = occupancy[day to session]
                     val isTodayCol = isCurrentWeek && today == day
-                    // 判断是否为某个课程时间段的起始格（无论是否跨节）
-                    val isSpanStart = course != null &&
-                        course.slots.any slotAny@{ s ->
-                            s.day == day && s.startSession == session && slotInWeek(s, week)
-                        }
+                    // 这个格子对应的时间段（可能为 null：课程不在本格起始，或不在本周）
+                    // 地点必须取「这一节」的教室，不能取整门课的 —— 一门课不同时段常常在不同教室
+                    val spanSlot = course?.slots?.firstOrNull { s ->
+                        s.day == day && s.startSession == session && slotInWeek(s, week)
+                    }
                     Box(
                         Modifier
                             .weight(1f)
@@ -429,8 +558,8 @@ private fun WeekGrid(
                                 else Color.Transparent
                             )
                     ) {
-                        if (course != null && isSpanStart) {
-                            CourseBlock(course) { onCourseClick(course) }
+                        if (course != null && spanSlot != null) {
+                            CourseBlock(course, spanSlot) { onCourseClick(course) }
                         } else if (course != null) {
                             // 跨节课程的中间格：同色浅色背景
                             Box(
@@ -459,9 +588,10 @@ private fun WeekGrid(
 }
 
 @Composable
-private fun CourseBlock(course: SelectedCourse, onClick: () -> Unit) {
+private fun CourseBlock(course: SelectedCourse, slot: CourseSlot, onClick: () -> Unit) {
     val color = colorOf(course.courseName)
-    val room = course.slots.firstOrNull { it.room.isNotBlank() }?.room ?: ""
+    // 只显示「这一节」的教室：学习通里每节课各自有地点，用整门课第一个教室会串到别的时间段
+    val room = slot.room.ifBlank { slot.placeText }
     Box(
         Modifier
             .fillMaxSize()
@@ -495,11 +625,12 @@ private fun CourseBlock(course: SelectedCourse, onClick: () -> Unit) {
 /** 课程详情底部卡片：教师 / 学分 / 课程性质 / 类别 / 地点 / 周次 / 时间 / 考试方式 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CourseDetail(course: SelectedCourse) {
+private fun CourseDetail(course: SelectedCourse, sourceText: String) {
     val slots = course.slots
     val rows = buildList {
         add("教师" to course.teacher.ifBlank { "待定" })
-        add("学分" to trimZero(course.credit))
+        // 学习通课表没有学分，为 0 时整行不显示，免得看着像"0 学分"
+        if (course.credit > 0) add("学分" to trimZero(course.credit))
         if (course.category.isNotBlank()) add("课程性质" to course.category)
         if (course.examType.isNotBlank()) add("考试方式" to course.examType)
         if (course.selectStatus.isNotBlank()) add("修课状态" to course.selectStatus)
@@ -510,7 +641,7 @@ private fun CourseDetail(course: SelectedCourse) {
         if (slots.isNotEmpty()) {
             add("周次" to slots.map { it.weekDesc.ifBlank { "每周" } }.distinct().joinToString("；"))
             add("时间" to slots.joinToString("；") { it.timeText })
-            add("地点" to slots.map { it.placeText.ifBlank { "待定" } }.distinct().joinToString("；"))
+            add("地点" to placeLines(slots))
         }
     }
 
@@ -537,7 +668,9 @@ private fun CourseDetail(course: SelectedCourse) {
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TagChip("${trimZero(course.credit)} 学分", MaterialTheme.colorScheme.primary)
+            if (course.credit > 0) {
+                TagChip("${trimZero(course.credit)} 学分", MaterialTheme.colorScheme.primary)
+            }
             if (course.category.isNotBlank()) TagChip(course.category, MaterialTheme.colorScheme.secondary)
             if (course.examType.isNotBlank()) TagChip(course.examType, MaterialTheme.colorScheme.tertiary)
         }
@@ -547,7 +680,7 @@ private fun CourseDetail(course: SelectedCourse) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "数据来自本科综合教务系统",
+            sourceText,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.outline
         )
@@ -559,9 +692,9 @@ private fun CourseCard(course: SelectedCourse, week: Int, onClick: () -> Unit) {
     val thisWeek = course.slots.filter { slotInWeek(it, week) }
     val showSlots = if (thisWeek.isNotEmpty()) thisWeek else course.slots
     Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth().clickable { onClick() }
     ) {
         Row(Modifier.padding(14.dp)) {
@@ -579,7 +712,8 @@ private fun CourseCard(course: SelectedCourse, week: Int, onClick: () -> Unit) {
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f)
                     )
-                    TagChip("${trimZero(course.credit)}学分")
+                    // 学习通课表没有学分，为 0 时不显示这个标签
+                    if (course.credit > 0) TagChip("${trimZero(course.credit)}学分")
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -616,7 +750,7 @@ private fun CourseCard(course: SelectedCourse, week: Int, onClick: () -> Unit) {
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        showSlots.map { it.placeText }.distinct().joinToString("；").ifBlank { "地点待定" },
+                        placeLines(showSlots),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -631,6 +765,35 @@ private fun CourseCard(course: SelectedCourse, week: Int, onClick: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+private fun weekDayText(day: Int): String = when (day) {
+    1 -> "周一"; 2 -> "周二"; 3 -> "周三"; 4 -> "周四"
+    5 -> "周五"; 6 -> "周六"; 7 -> "周日"; else -> ""
+}
+
+private fun sessionRangeText(slot: CourseSlot): String {
+    val end = slot.startSession + slot.sessionCount - 1
+    return if (end > slot.startSession) "第${slot.startSession}-${end}节" else "第${slot.startSession}节"
+}
+
+/**
+ * 地点展示规则。
+ *
+ * 学习通课表里**每节课各自有教室**，同一门课不同时段常常不在同一个地方；
+ * 教务那边则习惯把整门课的地点列在一起。以前这里是把所有时段的地点 `distinct()`
+ * 拼成一串，几个教室糊在一起，看起来就像"沿用了教务那份多个地点"，
+ * 也分不清哪一节在哪。
+ *
+ * 现在的规则：单时段只显示教室；多时段且教室不同时按「周几 第几节 教室」配对。
+ */
+private fun placeLines(slots: List<CourseSlot>): String {
+    if (slots.isEmpty()) return "待定"
+    val places = slots.map { it.placeText }.filter { it.isNotBlank() }.distinct()
+    if (slots.size == 1 || places.size <= 1) return places.firstOrNull() ?: "待定"
+    return slots.joinToString("；") { s ->
+        "${weekDayText(s.day)} ${sessionRangeText(s)} ${s.placeText.ifBlank { "待定" }}"
     }
 }
 

@@ -5,6 +5,16 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- U净洗衣：扫码 + 定位找附近洗衣房 + 前台洗衣监控 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 快递助手：读取短信取件码 -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+
 
     <!-- 后台常驻：前台服务 + 电池优化白名单 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -24,6 +34,52 @@
     -->
     <queries>
         <package android:name="com.tencent.mm" />
+        <package android:name="com.eg.android.AlipayGphone" />
+        <package android:name="com.xunmeng.pinduoduo" />
+        <package android:name="com.taobao.taobao" />
+        <package android:name="com.cainiao.wireless" />
+        <package android:name="com.jingdong.app.mall" />
+        <package android:name="com.xingin.xhs" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="pinduoduo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="taobao" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="tbopen" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="cainiao" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="openjd" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="xhsdiscover" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="http" />
+        </intent>
     </queries>
 
     <application
@@ -35,6 +91,19 @@
         android:supportsRtl="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.AufeCampus">
+        <!--
+            FileProvider：诊断日志、课表导出图、更新包都靠它把文件授权出去。
+            全项目只能有这一个 —— 同一个 authorities 声明两次，安装时会冲突。
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!--
             启动器入口：v1.8.2 起改用 activity-alias，实现「换图标」。
@@ -54,27 +123,44 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:theme="@style/Theme.AufeCampus" />
 
-        <!--
-            取件码（v1.12.0 移植自 HandyCode）。
-            淘宝 / 拼多多的官方身份码与待取包裹，一张卡片上下两栏。
-            它是纯原生 Activity（不是 Compose 页面），所以单列一条，
-            用的是它自己的浅色主题（Theme.AufeParcel），不跟随 App 换肤。
-
-            这里**故意不声明 configChanges**：这个页面整套 UI 是代码里按当前
-            屏幕尺寸算出来的，横竖屏切换时让它正常重建一次反而对
-            （原项目也是这么运行的）。加了 configChanges 不重建，布局会留在旧尺寸上。
-
-            exported=false：只有 App 内部的菜单和桌面小卡片会拉起它，
-            外部应用没必要也不应该直接进来（里面有各平台的登录态）。
-        -->
+        <!-- 快递助手（原「取件码」升级替换）：身份码 / 快递 / 我的 -->
         <activity
-            android:name="com.fairycrane.handycode.ParcelCodeActivity"
+            android:name="com.aggapp.app.ui.MainActivity"
             android:exported="false"
-            android:label="取件码"
-            android:windowSoftInputMode="adjustNothing"
-            android:theme="@style/Theme.AufeParcel" />
+            android:label="快递助手"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.AufeExpress" />
 
-        <activity-alias
+        <!-- 快递助手：顺丰极验 / 淘宝风控透明验证页 -->
+        <activity
+            android:name="com.aggapp.app.ui.CaptchaActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- U净洗衣：首页（仅洗衣） -->
+        <activity
+            android:name="cn.aufe.campus.ujing.MainActivity"
+            android:exported="false"
+            android:label="U净洗衣"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.AufeUJing" />
+
+        <!-- U净洗衣：扫码页（CameraX + ZXing） -->
+        <activity
+            android:name="cn.aufe.campus.ujing.ui.scan.ScannerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:stateNotNeeded="true"
+            android:theme="@style/Theme.AufeUJing.Scanner"
+            android:windowSoftInputMode="stateAlwaysHidden" />
+
+<activity-alias
             android:name=".IconDefault"
             android:targetActivity=".MainActivity"
             android:exported="true"
@@ -209,7 +295,8 @@
 
         <receiver
             android:name=".widget.YktWidgetProvider"
-            android:exported="false">
+            android:exported="false"
+            android:label="一卡通余额">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="cn.aufe.campus.action.YKT_WIDGET_REFRESH" />
@@ -224,15 +311,30 @@
             小卡片拉到前台用的是 PendingIntent，走的是本 App 自己的身份，
             所以 ParcelCodeActivity 声明成 exported=false 也能正常打开。
         -->
+        <!-- U净洗衣 1×1 快速打开小组件 -->
         <receiver
-            android:name=".widget.ParcelWidgetProvider"
-            android:exported="false">
+            android:name=".widget.UJingWidgetProvider"
+            android:exported="false"
+            android:label="U净洗衣">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/parcel_widget_info" />
+                android:resource="@xml/ujing_widget_info" />
+        </receiver>
+
+        <!-- 快递助手 2×2 身份码快速打开小组件（拼多多 / 淘宝 / 京东 / 顺丰） -->
+        <receiver
+            android:name=".widget.ExpressWidgetProvider"
+            android:exported="false"
+            android:label="快递助手·身份码">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/express_widget_info" />
         </receiver>
 
         <!-- 上课提醒：定时检测 + 开机恢复 -->
@@ -244,6 +346,16 @@
                 <action android:name="cn.aufe.campus.action.CLASS_REMINDER_TICK" />
             </intent-filter>
         </receiver>
+
+        <!-- U净洗衣：洗衣监控前台服务 -->
+        <service
+            android:name="cn.aufe.campus.ujing.notify.WasherWatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="洗衣监控：轮询订单进度与洗衣房空位，到点提醒" />
+        </service>
 
         <!-- 后台常驻：前台服务（常驻通知 + 提醒 tick + 小组件刷新） -->
         <service
@@ -263,16 +375,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- 诊断日志分享：把 cacheDir/logs 下的文件用 FileProvider 授权出去 -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
+        <!--
+            诊断日志分享 / 课表导出 / 更新包安装，统一用上面那一个 FileProvider，
+            这里不再重复声明。
+        -->
     </application>
 
 </manifest>

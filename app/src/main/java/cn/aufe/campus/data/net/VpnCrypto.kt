@@ -8,9 +8,9 @@ import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * VPN 门户 RSA / CAS DES 加密（移植自彩带小工具 AUFEConnection）。
+ * VPN 门户 RSA / CAS DES 加密（参照同类实现的 AUFEConnection）。
  *
- * 说明：彩带小工具使用 BouncyCastle 实现，这里改用 Android 自带的 javax.crypto
+ * 说明：参考实现使用 BouncyCastle，这里改用 Android 自带的 javax.crypto
  * （RSA/ECB/PKCS1Padding 与 DESede/ECB/PKCS7Padding 均为标准算法），
  * 加密结果与 BouncyCastle 完全一致，且无需额外依赖（省去 bcprov 约 2MB 体积）。
  */

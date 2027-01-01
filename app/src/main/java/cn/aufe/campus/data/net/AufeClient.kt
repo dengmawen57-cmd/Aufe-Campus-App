@@ -24,7 +24,7 @@ object Endpoints {
     const val VPN_PORTAL = "https://vpn2.aufe.edu.cn/portal/"
     const val VPN_LOGIN_PAGE = "https://vpn2.aufe.edu.cn/portal/#!/login"
 
-    // ---- VPN / CAS（OkHttp 双级登录用，移植自彩带小工具）----
+    // ---- VPN / CAS（OkHttp 双级登录）----
     const val VPN_BASE = "https://vpn2.aufe.edu.cn"
     const val VPN_AUTH = "$VPN_BASE/por/login_auth.csp?apiversion=1"
     const val VPN_LOGIN = "$VPN_BASE/por/login_psw.csp?anti_replay=1&encrypt=1&type=cs"
@@ -64,9 +64,29 @@ object Endpoints {
     const val JW_COURSE_LIST = "$JW_BASE/student/courseSelect/planCourse/courseList"
     const val JW_FREE_COURSE_LIST = "$JW_BASE/student/courseSelect/freeCourse/courseList"
     const val JW_SELECT_SUBMIT = "$JW_BASE/student/courseSelect/selectCourses/waitingfor"
+    // v1.28.10 选课真实三步流程（对齐网页版 v1.4.5）
+    const val JW_SELECT_PAGE = "$JW_BASE/student/courseSelect/courseSelect/index"
+    const val JW_PLAN_COURSE_PAGE = "$JW_BASE/student/courseSelect/planCourse/index"
+    const val JW_SELECT_CHECK = "$JW_BASE/student/courseSelect/selectCourse/checkInputCodeAndSubmit"
+    const val JW_SELECT_RESULT_PAGE = "$JW_BASE/student/courseSelect/courseSelectResult/index"
+    const val JW_SELECT_RESULT_CALLBACK =
+        "$JW_BASE/student/courseSelect/thisSemesterCurriculum/callback"
+    const val JW_SELECT_RESULT_QUERY = "$JW_BASE/student/courseSelect/selectResult/query"
+    // v1.28.11 真实退课（对齐网页版 v1.4.5 dropCourses）
+    const val JW_QUIT_COURSE_PAGE = "$JW_BASE/student/courseSelect/quitCourse/index"
+    const val JW_DROP_COURSE = "$JW_BASE/student/courseSelect/delCourse/deleteOne"
     const val JW_PLAN = "$JW_BASE/student/integratedQuery/planCompletion/index"
     const val JW_SCHEDULE_PAGE = "$JW_BASE/student/courseSelect/thisSemesterCurriculum/index"
     const val JW_SCORE_PAGE = "$JW_BASE/student/integratedQuery/scoreQuery/allTermScores/index"
+    // 教学资源 → 教师课表 / 班级课表（v1.25.0）
+    const val JW_TEACHER_KB_PAGE = "$JW_BASE/student/teachingResources/teacherCurriculum/index"
+    const val JW_TEACHER_KB_SEARCH = "$JW_BASE/student/teachingResources/teacherCurriculum/search"
+    const val JW_TEACHER_KB_INFO =
+        "$JW_BASE/student/teachingResources/teacherCurriculum/searchCurriculumInfo/callback"
+    const val JW_CLASS_KB_PAGE = "$JW_BASE/student/teachingResources/classCurriculum/index"
+    const val JW_CLASS_KB_SEARCH = "$JW_BASE/student/teachingResources/classCurriculum/search"
+    const val JW_CLASS_KB_INFO =
+        "$JW_BASE/student/teachingResources/classCurriculum/searchCurriculumInfo/callback"
 
     /** 学业概览（学校口径 GPA / 排名 / 已修门数）：返回 JSON 数组 */
     const val JW_ACADEMIC_INFO = "$JW_BASE/main/academicInfo"
@@ -118,6 +138,20 @@ object Endpoints {
     const val DEKT_CERTIFICATE = "$DEKT_BASE/User/Center/CertificateImageView"
     const val DEKT_SPA = "http://dekt-ac-acxk-net.vpn2.aufe.edu.cn:8118/#/"
 
+    /**
+     * 爱安财的 CAS 换票入口（v1.14.7，对齐 LoveACE 的 AACService）。
+     *
+     * 走统一身份认证到 `CoreLoginCallback`，服务端会把应用票据（app ticket）挂在
+     * 后续 302 的 `register?ticket=…` 上。拿到它就能用 `ticket` 请求头访问
+     * 爱安财的接口，不必依赖 WebView 的 localStorage ——
+     * 那个 token 只在登录那一刻取一次，过期后永远不会自愈
+     * （用户看到的就是"登录已失效，请重新登录"）。
+     */
+    const val DEKT_LOGIN_CAS =
+        "http://uaap-aufe-edu-cn.vpn2.aufe.edu.cn:8118/cas/login" +
+            "?service=http%3A%2F%2Fapi.dekt.ac.acxk.net%2FUser%2FIndex%2FCoreLoginCallback" +
+            "%3FisCASGateway%3Dtrue"
+
     // ---- 一卡通 ----
     const val YKT_BASE = "http://ykt-aufe-edu-cn-s.vpn2.aufe.edu.cn:8118"
     const val YKT_SSO_LOGIN = "$YKT_BASE/casLogin.jsp"
@@ -140,8 +174,15 @@ object Endpoints {
     const val ISIM_USE_RECORD = "$ISIM_BASE/use/record"    // 用电记录 + 余额
     const val ISIM_PAY_RECORD = "$ISIM_BASE/pay/record"    // 缴费记录
 
-    /** WebView 登录过程中需要收集 Cookie 的地址 */
-    val COOKIE_URLS = listOf(
+    /**
+     * 安心仓（v1.21.0）：用户自建的文件仓库。
+     *
+     * 独立站点，不走学校 VPN，也不需要登录态 —— 只靠站点自己那层 cookie 校验，
+     * 所以这里的地址就是一个普通公网 https 地址，不参与 [COOKIE_URLS] 的会话清理。
+     */
+    const val WAREHOUSE = "https://imagesite.page.gd/"
+
+    /** WebView 登录过程中需要收集 Cookie 的地址 */    val COOKIE_URLS = listOf(
         "https://vpn2.aufe.edu.cn/",
         "https://vpn.aufe.edu.cn/",
         SMART_CAMPUS_BASE,
@@ -192,20 +233,34 @@ class AufeClient(val cookieStore: PersistentCookieStore) {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
+        // v1.14.8：DNS 失败自动重试 + 缓存 IP 兜底（手机侧间歇性 DNS 故障）
+        .dns(ResilientDns)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
 
+    /**
+     * 慢接口专用客户端。
+     *
+     * 第二课堂（爱安财）在考试周、评优季经常要排队，一个「我的活动」能拖到一分钟以上，
+     * 默认 30 秒的读超时必然先炸（用户看到 `SocketTimeoutException: timeout`，
+     * 但其实再等一会儿就出来了）。这里给到 3 分钟，连接也给宽一点 ——
+     * WebVPN 隧道建立本身就慢。
+     */
     private val slowClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieStore)
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(150, TimeUnit.SECONDS)
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
+        .dns(ResilientDns)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
 
     /** 对外暴露的默认客户端（WebView Cookie 同步等场景使用） */
     val okHttp: OkHttpClient get() = defaultClient
+
+    /** 统一 UA：门户的 multipart 上传要自己拼请求，得和普通请求保持一致 */
+    val userAgent: String get() = ua
 
     private fun httpClient(slow: Boolean): OkHttpClient = if (slow) slowClient else defaultClient
 
@@ -243,6 +298,26 @@ class AufeClient(val cookieStore: PersistentCookieStore) {
         return execute(builder.build(), slow)
     }
 
+    /**
+     * 不跟随重定向的 GET。
+     *
+     * 只给门户 SSO 用：CAS 的每一跳都要把 `Location` 里的 `all.aufe.edu.cn`
+     * 改写成 WebVPN 的短横域名再发，交给 OkHttp 自动跟随会直接 DNS 失败。
+     */
+    fun getNoRedirect(
+        url: String,
+        headers: Map<String, String> = emptyMap()
+    ): Response {
+        val builder = Request.Builder().url(url)
+        headers.forEach { (k, v) -> builder.header(k, v) }
+        builder.header("User-Agent", ua)
+        val client = defaultClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        return client.newCall(builder.build()).execute()
+    }
+
     fun postForm(
         url: String,
         params: Map<String, String>,
@@ -266,7 +341,8 @@ class AufeClient(val cookieStore: PersistentCookieStore) {
         get(url, headers, slow).use { resp ->
             if (!resp.isSuccessful) throw java.io.IOException(httpError(resp.code))
             val body = resp.body?.string() ?: ""
-            checkNotLoginPage(body, url)
+            // 必须用**最终地址**：被重定向到登录页时，原始 url 还是业务地址，看不出问题
+            checkNotLoginPage(body, resp.request.url.toString())
             body
         }
     }
@@ -302,8 +378,32 @@ class AufeClient(val cookieStore: PersistentCookieStore) {
         postForm(url, params, headers, slow).use { resp ->
             if (!resp.isSuccessful) throw java.io.IOException(httpError(resp.code))
             val body = resp.body?.string() ?: ""
-            checkNotLoginPage(body, url)
+            // 必须用**最终地址**：被重定向到登录页时，原始 url 还是业务地址，看不出问题
+            checkNotLoginPage(body, resp.request.url.toString())
             body
+        }
+    }
+
+    /**
+     * POST 一段**裸请求体**（不是表单编码）。
+     *
+     * URP 的课表接口只认这种写法：历史学期要送 `&planCode=2026-2027-1-1`，
+     * 前导 `&` 不能少。按表单编码成 `planCode=...` 会被判「非法请求」。
+     */
+    fun postRawText(
+        url: String,
+        body: String,
+        headers: Map<String, String> = emptyMap()
+    ): String = withSessionRetry {
+        val builder = Request.Builder().url(url)
+            .post(body.toRequestBody("application/x-www-form-urlencoded; charset=UTF-8".toMediaTypeOrNull()))
+        headers.forEach { (k, v) -> builder.header(k, v) }
+        builder.header("User-Agent", ua)
+        execute(builder.build(), false).use { resp ->
+            if (!resp.isSuccessful) throw java.io.IOException(httpError(resp.code))
+            val text = resp.body?.string() ?: ""
+            checkNotLoginPage(text, resp.request.url.toString())
+            text
         }
     }
 
@@ -334,19 +434,34 @@ class AufeClient(val cookieStore: PersistentCookieStore) {
         execute(builder.build(), slow).use { resp ->
             if (!resp.isSuccessful) throw java.io.IOException(httpError(resp.code))
             val text = resp.body?.string() ?: ""
-            checkNotLoginPage(text, url)
+            checkNotLoginPage(text, resp.request.url.toString())
             text
         }
     }
     /**
-     * 检测 VPN 会话失效：TWFID/CASTGC 过期时，VPN 网关会把所有请求重定向到门户登录页
-     * （返回一段约 7KB 的 JS 跳转页）。此时必须明确报错，而不是让解析层静默返回空数据。
+     * 检测会话失效：网关把请求重定向到登录页时，必须明确报错，
+     * 而不是让解析层静默返回空数据。
+     *
+     * ## v1.14.6：识别范围从「VPN 登录页」扩到「CAS 登录页」
+     *
+     * 一卡通、爱安财这些子系统是**双层**鉴权的：VPN 票据之外，还要一层 CAS 票据。
+     * CAS 票据过期时页面会被送到统一认证登录页，而它返回的还是 **HTTP 200** ——
+     * 只看状态码永远发现不了。这正是"一卡通余额一直刷新不了"最隐蔽的一段：
+     * 拿到的是一张长得像余额页的登录页。
+     *
+     * [url] 必须是**最终地址**（经过重定向之后），否则跳转前的业务地址看不出问题。
      */
     private fun checkNotLoginPage(body: String, url: String) {
         if (body.contains("does not support JavaScript") || body.contains("g_midatk")) {
             // 记下是哪条接口被踢的：排查"到底哪个域名的会话掉了"时这行最有用
-            cn.aufe.campus.util.AppLog.w("Net", "会话失效：$url")
+            cn.aufe.campus.util.AppLog.w("Net", "会话失效（网关登录页）：$url")
             throw SessionExpiredException("登录会话已过期（VPN 网关已踢出），请重新登录")
+        }
+        val looksCasLogin = url.contains("/cas/login", true) ||
+            url.contains("/por/login", true)
+        if (looksCasLogin && (body.contains("name=\"lt\"") || body.contains("name='lt'"))) {
+            cn.aufe.campus.util.AppLog.w("Net", "会话失效（CAS 登录页）：$url")
+            throw SessionExpiredException("统一身份认证会话已过期，请重新登录")
         }
     }
 }

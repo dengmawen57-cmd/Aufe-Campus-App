@@ -39,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import cn.aufe.campus.R
 import cn.aufe.campus.data.local.AppearancePrefs
@@ -68,6 +70,7 @@ import cn.aufe.campus.data.local.BackgroundImageUtil
 import cn.aufe.campus.ui.theme.ThemePalettes
 import cn.aufe.campus.util.AppLog
 import cn.aufe.campus.util.IconSwitcher
+import cn.aufe.campus.ui.components.FadeLazyColumn
 
 /**
  * 外观设置：主题色 / 背景图 / 应用图标。
@@ -86,6 +89,7 @@ fun AppearanceScreen(onBack: () -> Unit) {
     val context = LocalContext.current
 
     var themeId by remember { androidx.compose.runtime.mutableStateOf(AppearanceState.themeId) }
+    var darkMode by remember { androidx.compose.runtime.mutableStateOf(AppearanceState.darkMode) }
     var bgUri by remember { androidx.compose.runtime.mutableStateOf(AppearanceState.bgUri) }
     // 滑杆用本地状态：拖动时只改本地，松手才落盘，避免每帧都重新解码背景图
     var blur by remember { mutableFloatStateOf(AppearanceState.bgBlur.toFloat()) }
@@ -123,14 +127,65 @@ fun AppearanceScreen(onBack: () -> Unit) {
             )
         }
     ) { padding ->
-        LazyColumn(
+        FadeLazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // ---------- 深色模式 ----------
+            item {
+                SettingsCard("深色模式", "默认跟随系统；想固定看浅色或深色就在这里选") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                AppearancePrefs.DARK_SYSTEM to "跟随系统",
+                                AppearancePrefs.DARK_LIGHT to "浅色",
+                                AppearancePrefs.DARK_DARK to "深色"
+                            ).forEach { (id, label) ->
+                                val selected = darkMode == id
+                                Surface(
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shape = RoundedCornerShape(50),
+                                    onClick = {
+                                        AppearanceState.setDarkMode(context, id)
+                                        darkMode = id
+                                        AppLog.i("Appearance", "深色模式 → $id")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        Modifier.padding(vertical = 11.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            label,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold
+                                            else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            when (darkMode) {
+                                AppearancePrefs.DARK_LIGHT -> "已固定浅色：即使手机开了深色模式，这里也保持亮色。"
+                                AppearancePrefs.DARK_DARK -> "已固定深色：夜间看屏幕更柔和，也省电。"
+                                else -> "跟随系统：手机切换深色模式时，这里会一起变。"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             // ---------- 主题色 ----------
             item {
-                SettingsCard("主题色", "点击任意色块立即切换，深浅色跟随系统") {
+                SettingsCard("主题色", "点击任意色块立即切换，深浅色由上方设置决定") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ThemePalettes.chunked(3).forEach { row ->
                             Row(
@@ -429,8 +484,8 @@ private fun SettingsCard(
     content: @Composable () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()

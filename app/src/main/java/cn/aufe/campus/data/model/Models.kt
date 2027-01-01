@@ -17,7 +17,9 @@ data class CourseSlot(
     val sessionCount: Int = 1,     // 持续节次
     val campus: String = "",
     val building: String = "",
-    val room: String = ""
+    val room: String = "",
+    /** 周次位串（classWeek / skzc），第 n 位为 1 表示第 n 周上；用于按周筛选 */
+    val weekBits: String = ""
 ) {
     val timeText: String
         get() = buildString {
@@ -40,7 +42,7 @@ data class CourseSlot(
         }
 }
 
-/** 已选课程（课表数据，来自 yxkclist） */
+/** 已选课程（课表数据，来自 yxkclist / 选课结果） */
 data class SelectedCourse(
     val courseNo: String = "",
     val classSeq: String = "",
@@ -52,7 +54,29 @@ data class SelectedCourse(
     val teacher: String = "",
     val selectStatus: String = "",
     val studyMode: String = "",
-    val slots: List<CourseSlot> = emptyList()
+    val slots: List<CourseSlot> = emptyList(),
+    /** 课程性质/属性（如「必修」「任选」，来自 coursePropertiesName） */
+    val courseProperty: String = ""
+)
+
+/** 选课结果（教务「选课结果」页：周课表 + 全部课程清单，按培养方案分组） */
+data class SelectResult(
+    /** 全部已选课程总学分（教务 allUnits） */
+    val allUnits: Double = 0.0,
+    /** 按培养方案分组的课程清单（教务 dateList） */
+    val groups: List<SelectResultGroup> = emptyList(),
+    /** 去重合并后的全部课程（周课表用） */
+    val courses: List<SelectedCourse> = emptyList()
+) {
+    val courseCount: Int
+        get() = if (courses.isNotEmpty()) courses.size else groups.sumOf { it.courses.size }
+}
+
+data class SelectResultGroup(
+    val programPlanCode: String = "",
+    val programPlanName: String = "",
+    val totalUnits: Double = 0.0,
+    val courses: List<SelectedCourse> = emptyList()
 )
 
 /** 可选课程（选课数据，来自 rwfalist / rwRxkZlList） */
@@ -67,10 +91,24 @@ data class SelectableCourse(
     val examType: String = "",
     val teacher: String = "",
     val dept: String = "",
+    /** 学时（如 "48"） */
+    val hours: String = "",
+    /** 课容量（教务 bkskrl，未知为 0） */
     val capacity: Int = 0,
+    /** 余量（教务 bkskyl）；null 表示教务未给出 */
+    val remaining: Int? = null,
+    /** 已选人数（教务 xss） */
+    val selectedCount: Int = 0,
+    /** 选课模式（如「志愿选课」「直选」） */
+    val selectMode: String = "",
+    /** 面向班级 */
+    val targetClass: String = "",
     val slots: List<CourseSlot> = emptyList(),
+    /** 选课备注（教务 xkbz） */
     val note: String = "",
+    /** 选课限制说明（教务 xkxzsm） */
     val restrict: String = "",
+    /** 选课规则说明（教务 xkkzsm） */
     val selectRule: String = "",
     val fromPlan: Boolean = true
 ) {
@@ -186,8 +224,47 @@ data class ScoreReport(
     val evaluationNote: String = "",
     val jobs: List<ScoreItem> = emptyList(),
     val awards: List<ScoreItem> = emptyList(),
-    val groups: List<ScoreGroup> = emptyList()
-)
+    val groups: List<ScoreGroup> = emptyList(),
+    /**
+     * 数据是否来自第二课堂 App 的 JSON 接口（`DoGetScoreInfo`）。
+     *
+     * 成绩单 HTML 里只有一个「总分」，没有「学校认定分」这个字段；
+     * 走 JSON 时 [totalScore] 才是真正的认定值，页面上要按官方 App 的
+     * 「学校认定 X 分 · 评定说明」来写，而不是「五大类相加」。
+     */
+    val official: Boolean = false,
+    /** 官方接口的 `IsTypeAdopt`：直接告诉我们达没达标，不用再从文字里猜 */
+    val adoptedFlag: Boolean? = null
+) {
+
+    /**
+     * 五大类明细直接相加。
+     *
+     * 平台给的 [totalScore] 是**学校认定**口径，和明细相加经常对不上
+     * （本校实测：认定 1.00，明细 0.4+0.2+0.5+1.0+1.4=3.5）。
+     * 学生能逐项核对的是明细，所以主数字用这个，认定的那个另外摆出来。
+     */
+    val detailTotal: Double
+        get() {
+            val s = groups.sumOf { it.totalScore.toDoubleOrNull() ?: 0.0 }
+            return kotlin.math.round(s * 100.0) / 100.0
+        }
+
+    /** 主展示数字：有明细就用明细合计，没有才退回学校认定值 */
+    val displayScore: Double get() = if (detailTotal > 0.0) detailTotal else totalScore
+
+    /** 明细合计与学校认定对不上：对不上时两个数都要显示，否则学生会以为算错了 */
+    val hasGap: Boolean
+        get() = detailTotal > 0.0 && kotlin.math.abs(detailTotal - totalScore) >= 0.005
+
+    /** 评定是否达标。优先用官方接口的布尔值，其次从「合格 / 不合格」文字里读 */
+    val adopted: Boolean? get() = adoptedFlag ?: when {
+        evaluation.isBlank() -> null
+        evaluation.contains("不合格") -> false
+        evaluation.contains("合格") -> true
+        else -> null
+    }
+}
 
 data class ScoreItem(val name: String = "", val award: String = "", val score: String = "")
 
@@ -205,16 +282,55 @@ data class PlanOverview(
     val totalHours: Double = 0.0
 )
 
+/** 一门课的修读状态（对应教务 zTree 图标：绿笑脸 / 红哭脸 / 灰平脸） */
+enum class PlanCourseStatus { PASSED, FAILED, NOT_TAKEN }
+
+/** 培养方案里的一门课 */
+data class PlanCourse(
+    val code: String = "",          // 课程代码，如 26PD8001
+    val name: String = "",          // 课程名
+    val credits: Double = 0.0,      // 学分（平台只在已修课程上给）
+    val score: String = "",         // 成绩
+    val examDate: String = "",      // 取得/考试日期 yyyyMMdd
+    val courseType: String = "",    // 必修 / 选修（平台括号里的第一段）
+    val status: PlanCourseStatus = PlanCourseStatus.NOT_TAKEN
+) {
+    val statusText: String
+        get() = when (status) {
+            PlanCourseStatus.PASSED -> "已通过"
+            PlanCourseStatus.FAILED -> "未通过"
+            PlanCourseStatus.NOT_TAKEN -> "未修读"
+        }
+}
+
 /** 培养方案课组 */
 data class PlanGroup(
     val name: String = "",
     val minCredit: Double = 0.0,
     val passedCredit: Double = 0.0,
     val requiredMissing: Int = 0,
-    val children: List<PlanGroup> = emptyList()
+    /** 已修课程门数 */
+    val takenCourses: Int = 0,
+    /** 已及格课程门数 */
+    val passedCourses: Int = 0,
+    /** 未及格课程门数 */
+    val failedCourses: Int = 0,
+    val children: List<PlanGroup> = emptyList(),
+    val courses: List<PlanCourse> = emptyList()
 ) {
     val progress: Float
         get() = if (minCredit <= 0) 1f else (passedCredit / minCredit).coerceIn(0.0, 1.0).toFloat()
+
+    /** 本课组下挂的课程数（不含子课组） */
+    val courseCount: Int get() = courses.size
+
+    /** 整棵子树里的课程总数：课组本身可能只是分类，课程挂在更深一层 */
+    val totalCoursesDeep: Int
+        get() = courses.size + children.sumOf { it.totalCoursesDeep }
+
+    val passedCoursesDeep: Int
+        get() = courses.count { it.status == PlanCourseStatus.PASSED } +
+            children.sumOf { it.passedCoursesDeep }
 }
 
 // ==================== 宿舍电费 ====================

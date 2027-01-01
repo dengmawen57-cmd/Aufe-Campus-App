@@ -1,5 +1,8 @@
 package cn.aufe.campus.ui.settings
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -21,18 +24,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.LocalLaundryService
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,7 +58,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.aufe.campus.ui.components.FadeLazyColumn
+import cn.aufe.campus.update.UpdateDialog
 import cn.aufe.campus.ui.components.FeatureScaffold
+import cn.aufe.campus.util.AppLog
 import cn.aufe.campus.util.CompetitionProbe
 import cn.aufe.campus.util.LogExporter
 import kotlinx.coroutines.Dispatchers
@@ -78,8 +89,11 @@ fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var checkingUpdate by remember { mutableStateOf(false) }
     var probing by remember { mutableStateOf(false) }
     var probeMsg by remember { mutableStateOf("") }
+    // v1.14.8：详细日志开关（默认开）。关掉后只保留关键事件，不记请求明细。
+    var verboseLog by remember { mutableStateOf(AppLog.isVerbose(context)) }
 
     val appVersion = remember {
         runCatching {
@@ -88,12 +102,57 @@ fun AboutScreen(onBack: () -> Unit) {
     }
 
     FeatureScaffold(title = "关于", subtitle = "安财校园通 v$appVersion", onBack = onBack) { padding ->
-        LazyColumn(
+        FadeLazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item { HeroCard(appVersion) }
+
+            // ---------- 检查更新（v1.27.1）----------
+            item {
+                AboutCard(
+                    icon = Icons.Filled.SystemUpdate,
+                    title = "检查更新",
+                    subtitle = "当前版本 v$appVersion · 有新版本会直接下载安装"
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            enabled = !checkingUpdate,
+                            contentPadding = PaddingValues(0.dp),
+                            onClick = {
+                                val act = context.findActivity()
+                                if (act == null) {
+                                    Toast.makeText(context, "当前页面无法检查更新", Toast.LENGTH_SHORT).show()
+                                    return@TextButton
+                                }
+                                checkingUpdate = true
+                                UpdateDialog.checkManually(act, scope) { msg ->
+                                    checkingUpdate = false
+                                    // null 表示发现新版本，弹窗由 UpdateDialog 负责
+                                    if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        ) {
+                            if (checkingUpdate) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("正在检查…")
+                            } else {
+                                Icon(Icons.Filled.SystemUpdate, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("检查更新")
+                            }
+                        }
+                    }
+                }
+            }
 
             item { GroupTitle("出问题了？先导一份日志") }
 
@@ -102,8 +161,30 @@ fun AboutScreen(onBack: () -> Unit) {
                 AboutCard(
                     icon = Icons.Filled.Description,
                     title = "诊断日志",
-                    subtitle = "版本、机型、近期操作和崩溃堆栈。不含密码，但会带课程名与接口路径"
+                    subtitle = "版本、机型，以及按板块归类的网络请求与解析过程。不含密码，但会带课程名与接口路径"
                 ) {
+                    // 详细日志开关：打开后各板块的请求明细都会记录下来
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("详细日志", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "记录各板块请求、解析结果与耗时",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = verboseLog,
+                            onCheckedChange = {
+                                verboseLog = it
+                                AppLog.setVerbose(context, it)
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = {
                             scope.launch {
@@ -205,20 +286,54 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
             }
 
-            // ---------- 第三方组件（v1.12.0）----------
+            // ---------- 快递助手 / U净洗衣（v1.31.0）----------
             item {
                 AboutCard(
                     icon = Icons.Filled.LocalShipping,
-                    title = "取件码（第三方）",
-                    subtitle = "移植自 HandyCode · Apache-2.0"
+                    title = "快递助手（第三方）",
+                    subtitle = "身份码 · 取件码 · 拼多多 / 淘宝 / 京东 / 顺丰"
                 ) {
                     Text(
-                        "「取件码」沿用 HandyCode（github.com/xianhe51920/handycode，Apache-2.0）的实现：" +
-                            "只在系统 WebView 里加载淘宝 / 拼多多的官方页面，登录、验证码与验证都由官方页面完成，" +
-                            "本应用不读取、不保存、不上传账号密码与 Cookie，也不在原生层代发业务请求。" +
-                            "身份码与待取包裹只在页面内展示，不写入文件、不导出。\n\n" +
-                            "页面内的按站点清除（退出登录）用到 AndroidX WebKit 1.13.0（Apache-2.0），" +
-                            "见随源码附带的 libs/androidx-webkit-LICENSE.txt。",
+                        "「快递助手」由原独立版快递助手合并进校园通，替代旧版取件码：" +
+                            "拼多多、淘宝、京东、顺丰的身份码与待取包裹、短信取件码提醒都在这里完成。" +
+                            "账号登录在对应官方页面 / 官方接口完成，凭据仅加密保存在本机，" +
+                            "不会上传到任何第三方服务器，也不在应用外分享。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            item {
+                AboutCard(
+                    icon = Icons.Filled.LocalLaundryService,
+                    title = "U净洗衣（第三方）",
+                    subtitle = "仅保留洗衣业务 · 扫码 / 预约 / 进度提醒"
+                ) {
+                    Text(
+                        "「U净洗衣」合并自独立版 U净，已去掉饮水、洗浴、吹风三项，只保留洗衣：" +
+                            "扫码选择洗衣机、查看附近洗衣房与空闲机位、下单支付、查看洗衣进度与到点提醒。" +
+                            "登录态与订单信息仅保存在本机，支付通过支付宝官方 SDK 完成。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // ---------- 学习通（v1.13.0）----------
+            item {
+                AboutCard(
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    title = "学习通任务点（第三方）",
+                    subtitle = "移植自 ChaoxingInbox · 仅供个人学习使用"
+                ) {
+                    Text(
+                        "任务点进度与收件箱来自超星学习通的网页版：应用在后台用一个不可见的 " +
+                            "WebView 打开课程页，读取页面上公开显示的任务点完成统计，再在本地整理展示。" +
+                            "整个过程不调用非公开接口、不破解、不代刷，也不修改学习通里的任何数据；" +
+                            "账号密码只在学习通官方登录页里输入，本应用不读取、不保存、不上传。\n\n" +
+                            "学习通账号与学校统一认证是两套账号，需要单独登录一次；" +
+                            "退出学习通账号不会影响校园通的登录状态。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -234,7 +349,7 @@ fun AboutScreen(onBack: () -> Unit) {
 @Composable
 private fun HeroCard(appVersion: String) {
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
@@ -249,7 +364,7 @@ private fun HeroCard(appVersion: String) {
                             MaterialTheme.colorScheme.secondary
                         )
                     ),
-                    RoundedCornerShape(16.dp)
+                    RoundedCornerShape(20.dp)
                 )
                 .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -304,8 +419,8 @@ private fun AboutCard(
     content: @Composable () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
@@ -330,4 +445,14 @@ private fun AboutCard(
             content()
         }
     }
+}
+
+/** Compose 的 LocalContext 可能是 ContextWrapper，逐层往上找到承载它的 Activity */
+private fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
 }

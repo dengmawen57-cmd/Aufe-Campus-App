@@ -41,11 +41,19 @@ object FeaturePrefs {
     const val CAMPUS_NET = "campus_net"       // 校园网（v1.9.7，跳微信打开）
     const val COMPETITION_HUB = "competition_hub" // 学科竞赛（v1.9.9，WebView 承载）
     const val SMART_CAMPUS = "smart_campus"   // 智慧校园（v1.11.3，网页版承载）
-    const val PARCEL = "parcel"               // 取件码（v1.12.0，淘宝/拼多多身份码）
+    const val EXPRESS = "express"             // 快递助手（原取件码升级：拼多多/淘宝/京东/顺丰）
+    const val UJING = "ujing"                 // U净洗衣（仅洗衣）
+    const val CHAOXING = "chaoxing"           // 学习通任务点（v1.13.0，移植自 ChaoxingInbox）
+    const val ZHIXIN = "zhixin"               // 安财小智（v1.16.0，原生聊天，移植自独立版）
+    const val WAREHOUSE = "warehouse"         // 安心仓（v1.21.0，自建文件仓库，WebView 承载）
+    const val ONESTOP = "onestop"             // 一站式服务（v1.23.0，泛微门户原生工单）
+    const val CURRICULUM = "curriculum"       // 课表查询（v1.25.0，教师课表 / 班级课表）
+    const val FITNESS = "fitness"             // 体测计算（v1.27.3，国家标准查表）
 
     /** 全部可配置项（顺序即设置页里的显示顺序） */
     val toggleable: List<String> = listOf(
-        COURSE_QUERY, EXAM, EVALUATION, COMPETITION_HUB, SMART_CAMPUS, PARCEL, REPAIR,
+        ZHIXIN, WAREHOUSE, ONESTOP, CURRICULUM, FITNESS, COURSE_QUERY, EXAM, EVALUATION,
+        COMPETITION_HUB, SMART_CAMPUS, EXPRESS, UJING, CHAOXING, REPAIR,
         YKT, ELECTRIC, CAMPUS_NET, PLAN, GPA, SCORE_QUERY
     )
 

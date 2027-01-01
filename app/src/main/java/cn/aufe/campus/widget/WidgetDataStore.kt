@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import cn.aufe.campus.MainActivity
+import cn.aufe.campus.data.local.ScheduleSourcePrefs
 import cn.aufe.campus.data.model.SelectedCourse
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,11 +15,25 @@ import org.json.JSONObject
  * 桌面小卡片数据存储：
  * - 课表加载成功后由 ViewModel 写入，供 ScheduleWidgetProvider 读取
  * - 课表变化 / 定时更新时广播刷新小卡片
+ *
+ * ## v1.14.0：两份课表分开存，读的时候按「课表数据源」挑一份
+ *
+ * 教务课表写在 [KEY_COURSES_JW]，学习通课表写在 [KEY_COURSES_CHX]，
+ * [load] 只看 [ScheduleSourcePrefs] 当前选的是哪个。
+ *
+ * 这样做的原因：小卡片和上课提醒都只调 [load]，切换数据源时**不需要改它们的代码**，
+ * 也不会出现"切回教务后小卡片还显示学习通那版"的错配；两份缓存同时保留，
+ * 来回切换不用重新联网。
  */
 object WidgetDataStore {
 
     private const val PREFS = "aufe_widget"
-    private const val KEY_COURSES = "courses_json"
+
+    /** 教务系统课表缓存（历史键名保持不变，升级后旧缓存继续可用） */
+    private const val KEY_COURSES_JW = "courses_json"
+
+    /** 学习通课表缓存（v1.14.0） */
+    private const val KEY_COURSES_CHX = "courses_json_chx"
     private const val KEY_UPDATED_AT = "updated_at"
     private const val KEY_BALANCE = "ykt_balance"
     private const val KEY_BALANCE_AT = "ykt_balance_at"
@@ -40,7 +55,14 @@ object WidgetDataStore {
         val teacher: String = ""
     )
 
-    fun save(context: Context, courses: List<SelectedCourse>) {
+    /** 教务系统课表加载成功后调用 */
+    fun save(context: Context, courses: List<SelectedCourse>) = saveTo(context, KEY_COURSES_JW, courses)
+
+    /** 学习通课表抓取成功后调用（v1.14.0） */
+    fun saveChaoxing(context: Context, courses: List<SelectedCourse>) =
+        saveTo(context, KEY_COURSES_CHX, courses)
+
+    private fun saveTo(context: Context, key: String, courses: List<SelectedCourse>) {
         val arr = JSONArray()
         courses.forEach { c ->
             val o = JSONObject()
@@ -62,14 +84,28 @@ object WidgetDataStore {
             arr.put(o)
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_COURSES, arr.toString())
+            .putString(key, arr.toString())
             .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
             .apply()
     }
 
-    fun load(context: Context): List<WidgetCourse> {
+    /**
+     * 读当前数据源的课表缓存。
+     *
+     * 切到学习通但还没成功抓过一次时返回空 —— 小卡片会显示「先打开 App 同步」，
+     * 而不是偷偷拿教务那版顶上（两份课表的调课情况可能不一样，混用会误事）。
+     */
+    fun load(context: Context): List<WidgetCourse> =
+        loadFrom(context, if (ScheduleSourcePrefs.isChaoxing(context)) KEY_COURSES_CHX else KEY_COURSES_JW)
+
+    /** 某一份缓存在不在（设置页用来提示"还没同步过"） */
+    fun hasChaoxingCache(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_COURSES_CHX, null).orEmpty().length > 2
+
+    private fun loadFrom(context: Context, key: String): List<WidgetCourse> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_COURSES, null) ?: return emptyList()
+            .getString(key, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             val result = mutableListOf<WidgetCourse>()
@@ -162,7 +198,8 @@ object WidgetDataStore {
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove(KEY_COURSES)
+            .remove(KEY_COURSES_JW)
+            .remove(KEY_COURSES_CHX)
             .remove(KEY_BALANCE)
             .remove(KEY_BALANCE_AT)
             .apply()

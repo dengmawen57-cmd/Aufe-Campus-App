@@ -3,4 +3,6 @@
     <string name="app_name">安财校园通</string>
     <string name="widget_day_description">今日课程：周次、当天课程与上下课状态</string>
     <string name="widget_week_description">一周课表：整周网格，今天高亮</string>
+    <string name="widget_ujing_description">U净洗衣：1×1 一键打开洗衣首页</string>
+    <string name="widget_express_description">快递助手：2×2 快速打开拼多多 / 淘宝 / 京东 / 顺丰身份码</string>
 </resources>

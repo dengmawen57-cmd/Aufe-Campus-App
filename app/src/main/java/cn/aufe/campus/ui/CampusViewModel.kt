@@ -16,6 +16,7 @@ import cn.aufe.campus.data.model.PlanOverview
 import cn.aufe.campus.data.model.ScoreDetailItem
 import cn.aufe.campus.data.model.ScoreRecord
 import cn.aufe.campus.data.model.ScoreReport
+import cn.aufe.campus.data.model.SelectResult
 import cn.aufe.campus.data.model.SelectableCourse
 import cn.aufe.campus.data.model.SelectedCourse
 import cn.aufe.campus.data.model.TermItem
@@ -128,7 +129,13 @@ class CampusViewModel(app: Application) : AndroidViewModel(app) {
         val message: String = "",
         val submitting: Boolean = false,
         val submitResult: String = "",
-        val error: String = ""
+        /** 正在退课（v1.28.11） */
+        val dropping: Boolean = false,
+        val error: String = "",
+        /** 选课课程表查询（v1.32.0）：教务「选课结果」页数据 */
+        val resultLoading: Boolean = false,
+        val selectResult: SelectResult? = null,
+        val resultError: String = ""
     )
 
     private val _select = MutableStateFlow(SelectState())
@@ -165,14 +172,15 @@ class CampusViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     planDeferred.await() to freeDeferred.await()
                 }
-                _select.value = SelectState(
+                _select.value = _select.value.copy(
                     loading = false,
                     planCourses = plan.planCourses,
                     freeCourses = free.planCourses,
                     selected = plan.selected,
                     notInPhase = plan.planCourses.isEmpty() && free.planCourses.isEmpty(),
                     message = if (plan.planCourses.isEmpty() && free.planCourses.isEmpty())
-                        "当前为非选课阶段，暂无可选课程" else ""
+                        "当前为非选课阶段，暂无可选课程" else "",
+                    error = ""
                 )
             } catch (e: Exception) {
                 _select.value = _select.value.copy(loading = false, error = e.message ?: "加载失败")
@@ -202,6 +210,48 @@ class CampusViewModel(app: Application) : AndroidViewModel(app) {
             // 刷新已选列表
             runCatching { repo.loadPlanCourses() }.onSuccess { r ->
                 _select.value = _select.value.copy(selected = r.selected)
+            }
+        }
+    }
+
+    /** 退课（v1.28.11）：调教务真实退课接口，成功后刷新已选课程 */
+    fun dropSelection(course: SelectedCourse, onDone: (String) -> Unit) {
+        if (_select.value.dropping) return
+        _select.value = _select.value.copy(dropping = true)
+        viewModelScope.launch {
+            val result = try {
+                repo.dropSelection(listOf(course))
+            } catch (e: Exception) {
+                "退课失败：${e.message}"
+            }
+            _select.value = _select.value.copy(dropping = false)
+            // 刷新已选课程
+            runCatching { repo.loadPlanCourses() }.onSuccess { r ->
+                _select.value = _select.value.copy(selected = r.selected)
+            }
+            onDone(result)
+        }
+    }
+
+    /** 加载选课结果（v1.32.0）：周课表 + 全部课程清单，失败可重试 */
+    fun loadSelectResult(force: Boolean = false) {
+        val cur = _select.value
+        if (cur.resultLoading) return
+        if (cur.selectResult != null && !force) return
+        _select.value = cur.copy(resultLoading = true, resultError = "")
+        viewModelScope.launch {
+            try {
+                val r = repo.loadSelectResult()
+                _select.value = _select.value.copy(
+                    resultLoading = false,
+                    selectResult = r,
+                    resultError = ""
+                )
+            } catch (e: Exception) {
+                _select.value = _select.value.copy(
+                    resultLoading = false,
+                    resultError = e.message ?: "加载失败"
+                )
             }
         }
     }
@@ -952,6 +1002,12 @@ class CampusViewModel(app: Application) : AndroidViewModel(app) {
         is cn.aufe.campus.data.net.SessionExpiredException ->
             "登录会话已过期，请重新登录后再查看$what"
         is java.net.SocketTimeoutException -> "$what 查询超时（学校服务器响应较慢），请稍后重试"
+        // v1.14.8：2026-11-16 实测，手机侧 DNS 间歇故障会把英文原文甩到界面上，
+        // 用户看不懂也不知道怎么办 —— 给出可操作的指引
+        is java.net.UnknownHostException ->
+            "$what 域名解析失败（网络波动）：可尝试开关一次飞行模式，或切换 Wi-Fi / 流量后重试"
+        is java.net.ConnectException ->
+            "$what 连接失败（学校服务器或网络暂时不可达），请稍后重试"
         else -> e.message ?: "$what 加载失败"
     }
 

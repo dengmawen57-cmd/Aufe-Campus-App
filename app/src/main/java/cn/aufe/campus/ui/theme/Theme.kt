@@ -13,7 +13,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import cn.aufe.campus.data.local.AppearancePrefs
 import cn.aufe.campus.data.local.AppearanceState
+
+@Composable
+private fun String.resolveDark(): Boolean = when (this) {
+    AppearancePrefs.DARK_LIGHT -> false
+    AppearancePrefs.DARK_DARK -> true
+    // 没设置过（或值损坏）都按跟随系统处理，等于老版本行为
+    else -> isSystemInDarkTheme()
+}
 
 /**
  * 全局主题。
@@ -22,7 +31,8 @@ import cn.aufe.campus.data.local.AppearanceState
  * 1. **12 套主题色**（见 [ThemePalettes]），由 [AppearanceState.themeId] 驱动；
  * 2. **自定义背景图**：设了背景图就把配色切成半透明版本，底层画图片，
  *    各页面的 Scaffold 自然成为一层"毛玻璃"；
- * 3. 深浅色自动跟随系统（没有单独的开关，减少一个用户要理解的概念）。
+ * 3. 深浅色：v1.17.0 起可在「外观与工具」里选**跟随系统 / 浅色 / 深色**，
+ *    默认仍是跟随系统（老用户升级后观感不变）。
  *
  * 层级（从下到上）：
  * 纯色兜底 → 背景图（已虚化+压暗） → 内容（半透明 Scaffold / 卡片）
@@ -30,7 +40,7 @@ import cn.aufe.campus.data.local.AppearanceState
  */
 @Composable
 fun CampusAppTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = AppearanceState.darkMode.resolveDark(),
     content: @Composable () -> Unit
 ) {
     val palette = paletteById(AppearanceState.themeId)
@@ -46,8 +56,14 @@ fun CampusAppTheme(
         SideEffect {
             runCatching {
                 val window = (view.context as Activity).window
-                window.statusBarColor = colorScheme.primary.toArgb()
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+                // 以前状态栏是整条主色，页面顶栏又是主色，视觉上是「两根蓝条摞在一起」。
+                // 改成与页面底色一致，图标按深浅自动切换，标题就能一直顶到最上面。
+                window.statusBarColor = colorScheme.background.toArgb()
+                window.navigationBarColor = colorScheme.background.toArgb()
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
             }
         }
     }
